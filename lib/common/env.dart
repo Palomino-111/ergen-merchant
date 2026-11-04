@@ -25,7 +25,8 @@ class Env {
   /// 连旧项目会一直报 `Invalid login credentials`。
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: 'https://wmioylfpdbdwnbybkpju.supabase.co',
+    // defaultValue: 'https://wmioylfpdbdwnbybkpju.supabase.co',//网页版
+    defaultValue: 'http://43.142.126.223:8000/', //服务器版
   );
 
   /// Supabase key（新格式 publishable key）
@@ -34,7 +35,8 @@ class Env {
   /// 它是面向客户端的公开 key，但仍可以用 `--dart-define` 覆盖。
   static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
-    defaultValue: 'sb_publishable_nUsNeaF2lPNRywuwqqSX9g_4T8uvxpC',
+    // defaultValue: 'sb_publishable_nUsNeaF2lPNRywuwqqSX9g_4T8uvxpC',//网页版
+    defaultValue: 'sb_publishable_jC8wWSAXnlNVIJrbYTgO_2_aZH_mQzB', //服务器版
   );
 
   /// 调试用的 HTTP 代理（`host:port`，留空表示直连）
