@@ -72,6 +72,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+              fetch-depth: 0 
 
       # ---------------------------------------------------------------------
       # 配置自检：宁可在 5 秒内报错，也别等构建 30 分钟才发现少个变量。
@@ -293,7 +295,7 @@ jobs:
 
           echo "SIGNED_URL=${SIGNED_URL}" >> "$GITHUB_ENV"
 
-      - name: 通知飞书
+            - name: 通知飞书
         if: env.DRY_RUN != 'true'
         env:
           FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
@@ -302,13 +304,27 @@ jobs:
           set -euo pipefail
           : "${FEISHU_WEBHOOK_URL:?缺少 Secret FEISHU_WEBHOOK_URL}"
 
+          # ================= 新增：获取过去 7 天的 Git 提交记录 =================
+          UPDATE_NOTES="$(git log --since="7 days ago" --pretty=format:"- %s" | head -n 20)"
+          if [[ -z "$UPDATE_NOTES" ]]; then
+            UPDATE_NOTES="- 本次无代码变更或未记录提交"
+          fi
+          # ======================================================================
+
           EXPIRES="$(TZ=Asia/Shanghai date -d '+7 days' '+%m-%d %H:%M')"
+          
+          # ================= 修改：拼接文本时加入更新日志 =================
           TEXT="$(printf '%s\n' \
             "🚀 折耳根商家端 App 测试版已发布" \
             "版本：v${{ steps.ver.outputs.version }}（versionCode ${{ steps.ver.outputs.code }}）" \
             "大小：$(du -h "$APK" | cut -f1)" \
+            "" \
+            "📝 本周更新内容：" \
+            "${UPDATE_NOTES}" \
+            "" \
             "下载（有效期至 ${EXPIRES}，过期请看群里最新一条消息）：" \
             "${SIGNED_URL}")"
+          # ======================================================================
 
           PAYLOAD="$(jq -nc --arg t "$TEXT" '{msg_type:"text",content:{text:$t}}')"
 
