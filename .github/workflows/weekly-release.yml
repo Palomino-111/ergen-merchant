@@ -178,123 +178,6 @@ jobs:
       # 公共读意味着任何拿到 URL 的人都能下，而且无法撤销。签名链接的代价是
       # 有效期最长 7 天（V4 签名的硬上限），所以「以群里最新一条消息为准」。
       # ---------------------------------------------------------------------
-      - name: 上传到 OSS
-        if: env.DRY_RUN != 'true'
-        env:
-          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
-          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
-        run: |
-          set -euo pipefail
-          : "${OSS_BUCKET:?缺少 Variable OSS_BUCKET}"
-          : "${OSS_ENDPOINT:?缺少 Variable OSS_ENDPOINT}"
-          : "${OSS_REGION:?缺少 Variable OSS_REGION}"
-          : "${OSS_ACCESS_KEY_ID:?缺少 Secret OSS_ACCESS_KEY_ID}"
-          : "${OSS_ACCESS_KEY_SECRET:?缺少 Secret OSS_ACCESS_KEY_SECRET}"
-
-          VER="${{ steps.ver.outputs.version }}"
-          ARCHIVE_KEY="oss://${OSS_BUCKET}/${OSS_PREFIX}/releases/zheergen-merchant-${VER}.apk"
-          LATEST_KEY="oss://${OSS_BUCKET}/${OSS_PREFIX}/latest.apk"
-          # 自定义域名已绑定到 bucket，所以 URL 里不再出现 bucket 名。
-          ANON_URL="https://${OSS_ENDPOINT}/${OSS_PREFIX}/latest.apk"
-
-          # 自定义域名必须走 cname 寻址，否则 ossutil 会把 bucket 名当前缀拼成
-          # <bucket>.<域名>，解析不了。设成空字符串可去掉该参数（逃生口）。
-          ADDR=()
-          if [[ -n "${OSS_ADDRESSING_STYLE}" ]]; then
-            ADDR=(--addressing-style "${OSS_ADDRESSING_STYLE}")
-          fi
-
-          FLAGS=(
-            -f
-            --acl private
-            --content-type application/vnd.android.package-archive
-            --content-disposition "attachment; filename=zheergen-merchant-${VER}.apk"
-            ${ADDR[@]+"${ADDR[@]}"}
-          )
-
-          echo "上传归档 ${ARCHIVE_KEY}"
-          ossutil cp "$APK" "$ARCHIVE_KEY" "${FLAGS[@]}" \
-            --cache-control 'private, max-age=31536000'
-
-          echo "刷新当前版本 ${LATEST_KEY}"
-          ossutil cp "$APK" "$LATEST_KEY" "${FLAGS[@]}" \
-            --cache-control 'private, no-store'
-
-          # ① 确认它「扫不到」——匿名直连必须被拒。这是整套方案存在的全部意义，
-          #    也是唯一能证明对象 ACL 真的生效的检查（上传成功不代表对象是私有的）。
-          ANON_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "${ANON_URL}" || true)"
-          if [[ "${ANON_CODE}" == "200" ]]; then
-            echo "::error::${ANON_URL} 仍可匿名下载（HTTP 200）。把 bucket ACL 与对象 ACL 都设成私有"
-            exit 1
-          fi
-          if [[ "${ANON_CODE}" == "000" ]]; then
-            echo "::error::${ANON_URL} 连不上（DNS 解析失败？）。确认 OSS_ENDPOINT 已绑定到 bucket、且 CNAME 生效"
-            exit 1
-          fi
-          echo "匿名直连已被拒绝（HTTP ${ANON_CODE}）✓"
-
-          # ② 生成签名下载链接。
-          #    用 168h 而不是 7d：168h = 604800s 正好是 V4 签名上限，而 Go 的
-          #    duration 解析不认 "d" 这个单位（只认 h/m/s）。
-          SIGNED_URL="$(ossutil presign "${LATEST_KEY}" --expires-duration 168h \
-            ${ADDR[@]+"${ADDR[@]}"} 2>/dev/null \
-            | grep -oE 'https?://[^[:space:]]+' | head -n1)"
-          if [[ -z "${SIGNED_URL}" ]]; then
-            echo "::error::ossutil presign 没有产出链接"
-            exit 1
-          fi
-
-          # ③ 确认签名链接真的能下。
-          #    预签名 URL 是**绑定 GET 方法**的，所以不能用 HEAD 验（会验签失败）。
-          #    这里用两种「不拉大流量」的方式各试一次，任一成功即认为链接可用：
-          #      a) -r 0-0            只取 1 字节（会发 Range 头）
-          #      b) --max-filesize 1  读到 Content-Length 就中止（**不发 Range 头**）
-          #    试两种是因为 Range 头有可能干扰验签。
-          #    另外：绝不把 URL 打出来当"兜底"——AK 嵌在 x-oss-credential 里，
-          #    GitHub 会把日志里的 secret 脱敏成 ***，打出来的是坏链接。
-          check_link() {
-            local label="$1"; shift
-            local code
-            code="$(curl -s -o /tmp/oss-resp.txt -D /tmp/oss-head.txt \
-              -w '%{http_code}' --max-time 30 "$@" "${SIGNED_URL}" || true)"
-            echo "  [${label}] HTTP ${code}"
-            [[ "${code}" == "200" || "${code}" == "206" ]]
-          }
-
-          echo "签名链接自检："
-          if check_link "Range 0-0" -r 0-0 || check_link "max-filesize 1" --max-filesize 1; then
-            echo "签名链接可用 ✓（链接里含 AK，日志里会被脱敏，别拿日志里的去测）"
-          else
-            {
-              echo "## ❌ 签名链接自检失败"
-              echo
-              echo "### OSS 返回的响应体（这才是真实错误）"
-              echo '```xml'
-              head -c 2000 /tmp/oss-resp.txt || true
-              echo '```'
-              echo "### 请求参数"
-              echo '```'
-              echo "endpoint : ${OSS_ENDPOINT}"
-              echo "region   : ${OSS_REGION}"
-              echo "bucket   : ${OSS_BUCKET}"
-              echo "key      : ${OSS_PREFIX}/latest.apk"
-              echo "AK 长度  : ${#OSS_ACCESS_KEY_ID}"
-              printf 'sign-ver : %s\n' "$(printf '%s' "${SIGNED_URL}" | grep -oE 'x-oss-signature-version=[^&]*')"
-              printf 'expires  : %s\n' "$(printf '%s' "${SIGNED_URL}" | grep -oE 'x-oss-expires=[^&]*')"
-              printf 'add-hdr  : %s\n' "$(printf '%s' "${SIGNED_URL}" | grep -oE 'x-oss-additional-headers=[^&]*' || echo '（无）')"
-              echo '```'
-              echo "### 响应头"
-              echo '```'
-              head -n 15 /tmp/oss-head.txt || true
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::签名链接两种验证方式都失败，详见本次运行的 Summary 页"
-            head -c 2000 /tmp/oss-resp.txt || true
-            exit 1
-          fi
-
-          echo "SIGNED_URL=${SIGNED_URL}" >> "$GITHUB_ENV"
-
             - name: 通知飞书
         if: env.DRY_RUN != 'true'
         env:
@@ -304,16 +187,14 @@ jobs:
           set -euo pipefail
           : "${FEISHU_WEBHOOK_URL:?缺少 Secret FEISHU_WEBHOOK_URL}"
 
-          # ================= 新增：获取过去 7 天的 Git 提交记录 =================
+          # 获取过去 7 天的 Git 提交记录
           UPDATE_NOTES="$(git log --since="7 days ago" --pretty=format:"- %s" | head -n 20)"
           if [[ -z "$UPDATE_NOTES" ]]; then
             UPDATE_NOTES="- 本次无代码变更或未记录提交"
           fi
-          # ======================================================================
 
           EXPIRES="$(TZ=Asia/Shanghai date -d '+7 days' '+%m-%d %H:%M')"
           
-          # ================= 修改：拼接文本时加入更新日志 =================
           TEXT="$(printf '%s\n' \
             "🚀 折耳根商家端 App 测试版已发布" \
             "版本：v${{ steps.ver.outputs.version }}（versionCode ${{ steps.ver.outputs.code }}）" \
@@ -324,13 +205,9 @@ jobs:
             "" \
             "下载（有效期至 ${EXPIRES}，过期请看群里最新一条消息）：" \
             "${SIGNED_URL}")"
-          # ======================================================================
 
           PAYLOAD="$(jq -nc --arg t "$TEXT" '{msg_type:"text",content:{text:$t}}')"
 
-          # 机器人开了「签名校验」时必须带签名。算法是
-          # HMAC-SHA256(key = "<timestamp>\n<secret>", msg = 空) 再 base64 ——
-          # 注意 timestamp 和 secret 拼起来整体是 key，message 是空字节串。
           if [[ -n "${FEISHU_BOT_SECRET:-}" ]]; then
             TS="$(date +%s)"
             STRING_TO_SIGN="${TS}"$'\n'"${FEISHU_BOT_SECRET}"
@@ -340,7 +217,6 @@ jobs:
               '$b + {timestamp:$ts, sign:$s}')"
           fi
 
-          # 飞书业务失败也返回 HTTP 200，必须解析 body 里的 code。
           RESP="$(curl -sS --max-time 30 -X POST "$FEISHU_WEBHOOK_URL" \
             -H 'Content-Type: application/json' -d "$PAYLOAD")"
           CODE="$(printf '%s' "$RESP" | jq -r '.code // "null"')"
