@@ -1,0 +1,201 @@
+# 商家端 UI 迁移计划（ERGEN Design System）
+
+> 目标仓库：`C:\Users\Palomino\ZheergenMerchantEnd`（包名 `zheergen_merchant_end`，Flutter 3.27.4 / fvm）
+> 设计事实源：`DESIGN.md` v4.18（折耳根 ERGEN，消费端）
+> 参考实现：`C:\Users\Palomino\ergen-mobile-flutter`（包名 `flutter_travel_concept`，token 与组件已落地）
+> 迁移分支：`feat/ergen-ui-migration`（从 `develop_mvp` 切出）
+> 状态：Phase 0 已完成，Phase 1 待开始
+
+---
+
+## 0. 目标与非目标
+
+**目标**：把商家端 App 从「BlackHole 模板改的深色玻璃拟态 + 32px 大字 + 17 色可换」迁移到 DESIGN.md 定义的 ERGEN 设计系统（浅色封闭色板、4pt 间距、5 档字阶、白卡双层阴影、胶囊底栏）。
+
+**非目标（本轮明确不做）**：
+
+- 不改任何业务逻辑：`lib/page/**/logic.dart`、`state.dart`、`lib/common/data/**`、Supabase 表结构、TPNS 推送、支付/提现流程一行不动。
+- 不搬消费端的业务页面结构（DESIGN.md §10 的 24 屏是消费端业务，商家端只有 11 个页面；只搬系统，不搬流程）。
+- 不做深色模式（DESIGN.md §2.3 仅冒烟，无 UI 入口）。
+
+**方法论**：垂直切片先行——先用 1 个页面（底栏 + 生产计划首屏）把「底座 → 全局替换 → 单屏重排」跑通，作为后续所有页面的样板间，再批量铺开。
+
+---
+
+## 1. 两端差异盘点
+
+| 维度 | 商家端现状 | 设计稿 ERGEN | 处理方式 |
+|---|---|---|---|
+| 页面底色 | `AppTheme.dark`（`theme` 与 `darkTheme` 都传 dark） | `canvas #F5F6F8` 唯一页面底 | 换主题 |
+| 主色 | `Colors.grey[800]` + `MyTheme.currentColor()` 可切 17 色（Hive） | 封闭色板；青柠 `#7BAE32` 只做填充/线 | 拆 `MyTheme` |
+| 字号 | `Dimensions.fontSize32` 满屏（97 处） | 每屏最多 5 档：22 / 18 / 16 / 14 / 12 | 逐屏重排 |
+| 字体 | pubspec `fonts:` 段被整段注释，零自定义字体 | Plus Jakarta Sans + Material Symbols Outlined | **Phase 0 已补** |
+| 容器 | 圆角 12 + `white 10%` 半透明 + `BackdropFilter` 高斯模糊 | 白卡 r20、无描边、双层阴影，`elevation 0` | 换 `ContainerCard` |
+| 顶栏 | 高 92、纯黑 `0xCC000000` 胶囊、32px 字 | 高 56、canvas 底、18/400 居中 | 换 `AppBarScaffold` |
+| 底栏 | 玻璃胶囊 `TabBar`，`extendBody=true` | 白胶囊 56 + 栏高 80，`extendBody=false` | 换 `CapsuleTabBar` |
+| 弹层 | 自绘 `TextDialog`（10% 白 + 模糊） | 统一 `ErgenDialogCard` / `showErgenConfirmDialog` | 换组件 |
+| 常量 | `Dimensions.*` 裸数字，741 处引用 | `ErgenColors / ErgenType / ErgenSpacing / ErgenRadius / ErgenSize / ErgenMotion` | 逐屏替换 |
+| 主题 | `useMaterial3: false`，大量 `null` ColorScheme 字段 | Material 3，转场统一 `CupertinoPageTransitionsBuilder` | 换整个 `app_theme.dart` |
+
+代码量分布（迁移工作量估算依据）：
+
+| 页面 | 文件 | 行数 |
+|---|---|---|
+| 生产计划 | `lib/page/main/plan/view.dart` | 757 |
+| 店铺（商家信息/资金管理入口） | `lib/page/merchant/view.dart` | 583 |
+| 关于折耳根 | `lib/page/about_zheergen/view.dart` | 507 |
+| 短信登录 | `lib/page/login_with_sms_verification_code/view.dart` | 404 |
+| 编辑提现账号 | `lib/page/merchant/withdrawal_account/edit_withdrawal_account/view.dart` | 362 |
+| 密码登录 | `lib/page/login_with_password/view.dart` | 345 |
+| 我的 | `lib/page/main/my/view.dart` | 339 |
+| 新增提现账号 | `lib/page/merchant/withdrawal_account/add_withdrawal_account/view.dart` | 271 |
+| 账户流水 | `lib/page/merchant/transaction/view.dart` | 267 |
+| 账号信息 | `lib/page/account_information/view.dart` | 264 |
+| 更换手机号 | `lib/page/change_phone_number/view.dart` | 262 |
+| 服务协议 | `lib/page/sign_agreement/view.dart` | 219 |
+| 提现账号列表 | `lib/page/merchant/withdrawal_account/view.dart` | 163 |
+| 修改密码 | `lib/page/change_password/view.dart` | 163 |
+| 主框架（底栏） | `lib/page/main/view.dart` | 148 |
+| 订单（已注释未用） | `lib/page/main/order/view.dart` | 44 |
+
+---
+
+## 2. 决策记录
+
+| ID | 决策 | 结论 | 理由 |
+|---|---|---|---|
+| D1 | 底栏/图标走 SVG 还是字体？ | **走 MaterialSymbol（不引入 `flutter_svg`）** | 零新依赖、零资源体积；DESIGN.md §3.1 本就以 Material Symbols 为图标标准。代价：`CapsuleTabBar` 的 `SvgIcon` 字段要改成 `IconData`/`String`（MaterialSymbol 连字名）。 |
+| D2 | Toast 怎么过渡？（消费端 `showTextToast(String)` 不带 context，商家端带 context 且 64 处调用） | **暂缓**，Phase 1 只把组件搬进 `lib/common/widget/ergen/toast/`，不动 `lib/common/utility/toast.dart` | 等 Phase 3 逐屏改到相关页面时再定「兼容壳 vs 全量改签名」 |
+| D3 | 深色模式与 17 色主题是否下线？ | **暂缓**，Phase 1 不碰 `main.dart` 主题与 `MyTheme` | Phase 2 切片时临时切 `AppTheme.light` 验证，并在该 PR 的复查点拍板是否彻底下线 |
+
+---
+
+## 3. 阶段计划
+
+### Phase 0 · 准备（已完成）
+
+- [x] 从 `develop_mvp` 切出分支 `feat/ergen-ui-migration`
+- [x] 复制字体资源到 `assets/fonts/`（约 1.1 MB）
+  - `PlusJakartaSans-Variable.ttf`（176 KB）
+  - `MaterialSymbolsOutlined.ttf`（971 KB）
+  - `OFL.txt`（字体许可，随包分发）
+- [x] 恢复 `pubspec.yaml` 的 `fonts:` 段（`PlusJakartaSans` + `MaterialSymbolsOutlined` 两个 family）
+- [x] 确认工具链：仓库 `.fvmrc` = `3.27.4`；`fvm list` 已缓存 3.27.4（Dart 3.6.2）；**所有 analyze / build 必须用 `fvm flutter`**
+- [x] 记录一条纪律：本分支只改 view 层，`logic.dart` / `state.dart` / `data/**` 不动，每阶段一个 PR
+
+验证命令：
+
+```bash
+fvm flutter pub get
+fvm flutter analyze --no-pub   # 与基线对比，不新增 issue
+```
+
+Phase 0 落地后的 analyze 基线（`fvm flutter analyze --no-pub`，2026-11-30）：
+
+| 级别 | 数量 | 说明 |
+|---|---|---|
+| error | 0 | — |
+| warning | 8 | 含 `third_party/tpns_flutter_plugin` 的既有告警 |
+| info | 85 | 绝大多数是 `withOpacity` 的 `deprecated_member_use`（迁移到 `withValues` 会随 Phase 3 逐屏消掉） |
+| 合计 | 93 | 后续每个 Phase 的验收线：**error 保持 0，warning/info 只减不增** |
+
+### Phase 1 · 底座移植（约 1–1.5 天）
+
+1. 搬 token 到 `lib/common/theme/`（从消费端 `lib/core/theme/` 原样复制）：
+   - `app_colors.dart`（`ErgenColors`，封闭色板）
+   - `app_typography.dart`（`ErgenType`，含 `fontFamily` / `fontFamilyFallback`）
+   - `app_spacing.dart`（`ErgenSpacing` / `ErgenRadius` / `ErgenDuration` / `ErgenElevation` / `ErgenMotion`，按消费端实际拆分）
+   - `app_size.dart`（`ErgenSize`）
+   - `app_theme.dart`（`AppTheme.light`，Material 3）
+   - `system_ui_overlay.dart`
+2. 全局替换 import 前缀：`package:flutter_travel_concept/` → `package:zheergen_merchant_end/`（机械替换后 `grep -rc flutter_travel_concept lib/` 必须为 0）
+3. 搬组件到 `lib/common/widget/ergen/`：
+   - `ergen_button.dart`、`container_card.dart`、`tag_pill.dart`、`pressable_scale.dart`
+   - `borderless_field.dart`、`section_title.dart`、`material_symbol.dart`
+   - `app_bar_scaffold.dart`（消费端的 `app_bar_scaffold_new.dart`，替换现有 `lib/common/widget/app_bar_scaffold.dart` 时保留同名对外 API）
+   - `ergen_dialog_card.dart`、`ergen_confirm_dialog.dart`、`ergen_empty_state.dart`、`skeleton.dart`、`load_status.dart`
+   - `toast/ergen_toast_card.dart`、`toast/toast_utils.dart`（仅落地，不接线，见 D2）
+   - `capsule_tab_bar.dart`（**改造**：`SvgIcon(assetName)` → `MaterialSymbol`，去掉 `svg_icon` 依赖，见 D1）
+4. **不搬**：`unpaid_orders_dialog.dart`（依赖消费端 `AppRoutes`）、`dish_image_carousel.dart`（业务耦合）、`svg_icon/**`（D1 不采用）。
+5. 本阶段不碰 `lib/main.dart`、不删 `MyTheme`、不改 `Dimensions`。
+
+验收：`fvm flutter analyze` 无新增 issue；`grep -r "flutter_travel_concept" lib/` 为 0；`pubspec.yaml` 无 `flutter_svg`。
+
+### Phase 2 · 垂直切片验证（约 1 天）
+
+只做两件事，跑通全链路后作为样板间：
+
+1. `lib/page/main/view.dart`：底部玻璃 `TabBar` → `CapsuleTabBar`（2 段：生产计划 / 我的，图标走 MaterialSymbol），页面 `extendBody` 改 `false`，`PageScaffold` 的 `extendBodyBehindAppBar` 改 `false`，底部内边距按 `kFloatingBottomBarHeight`（80）算。
+2. `lib/page/main/plan/view.dart` 首个分组 tab 的订单卡：`CupertinoButton(白 10%)` → `ContainerCard`（r20/白底/双层阴影）+ `ErgenButton`（派单、复制、联系客户）。
+
+同时在该 PR 内临时把 `lib/main.dart` 的 `theme`/`darkTheme` 切到 `AppTheme.light`，用于肉眼验收（**D3 的复查点就在这里拍板**）。
+
+验收：真机/模拟器对比 DESIGN.md §9.4 清单；`lib/page/main/**` 内 `fontSize32`、`BackdropFilter`、`0xCC000000` 归零。
+
+### Phase 3 · 逐屏重排（约 4–5 天）
+
+| 优先级 | 页面 | 关键动作 |
+|---|---|---|
+| P0 | `lib/page/main/plan/view.dart` | 4 个分组 tab 自建 `PlanGroupTabBar`（canvas 底 + 白胶囊 + 选中 ink 块；ERGEN 无 4 段可滚动顶栏组件）；订单卡 r20 白卡；菜品 chip 从 `assets/test.jpeg` + 10% 白遮罩改为 32px 圆角缩略图 + 14/22 文本；空态从 `TyperAnimatedText` 换 `ErgenEmptyState`；`EasyRefresh` 保留（换 `ClassicHeader/Footer` 可选） |
+| P0 | `lib/page/main/my/view.dart` | 三段 → `SectionTitle`（14/500 `inkTertiary`）；行改 52 高列表行 + 1px `borderSoft` 分隔 + `chevron_right` 16；卡片 r20 |
+| P1 | `lib/page/merchant/view.dart`、`lib/page/merchant/transaction/view.dart`、`lib/page/merchant/withdrawal_account/**`（列表/新增/编辑） | 表单与详情：`BorderlessField`（52/r12）、底部操作栏 84、主按钮 `ErgenButton`；金额数字用 `ErgenType.number*` + `tabular-nums` |
+| P1 | `lib/page/login_with_password/view.dart`、`lib/page/login_with_sms_verification_code/view.dart` | 表单族统一：品牌区 + 52 输入 + 48 主按钮 + Ghost 次要动作 |
+| P2 | `lib/page/change_password/view.dart`、`lib/page/change_phone_number/view.dart`、`lib/page/account_information/view.dart` | 复用登录页表单骨架 |
+| P2 | `lib/page/about_zheergen/view.dart`、`lib/page/sign_agreement/view.dart`、`lib/page/web_view/view.dart` | `AppBarScaffold`（56）+ 列表行；协议正文 14/22 `inkSecondary` |
+| — | `lib/page/main/order/view.dart` | 已全量注释，直接删除 |
+
+### Phase 4 · 收尾（约 1 天）
+
+- [ ] 删 `lib/common/dimensions.dart` 中已无引用的常量（`Dimensions.` 引用从 741 削到近零后删文件）
+- [ ] 删旧 `lib/common/theme/app_theme.dart`、`lib/common/theme/config.dart`（`MyTheme`）、`lib/common/widget/blur_button.dart`、`lib/common/widget/bottom_bar_scaffold.dart`、`lib/common/widget/dialog/text_dialog.dart`
+- [ ] 全库兜底 grep，以下必须为 0：`BackdropFilter`、`withOpacity`、`fontSize32`、`AlertDialog`、`CupertinoAlertDialog`、`SnackBar`、`ScaffoldMessenger`、`Color(0xCC000000)`、`ThemeConfig`/`MyTheme`
+- [ ] `fvm flutter analyze` 零新增；`fvm flutter test`（如有）通过
+- [ ] 真机过一遍 11 屏，对照 DESIGN.md §9.4 验收清单
+
+---
+
+## 4. 验收清单（每屏通用）
+
+- [ ] 页面底 = `ErgenColors.canvas`，无 `Colors.*` 裸色
+- [ ] 字号只出现在 5 档内（22 / 18 / 16 / 14 / 12），≤12px 带 `letterSpacing: 0.2`
+- [ ] 卡片 = 白底 r20 + 双层阴影 + 无描边，内部 padding 16
+- [ ] 主按钮 = 48 高 r16 `action` 底 + 白字；次级 = 白底 1px `borderStrong`
+- [ ] 输入框 = 52 高 r12，聚焦 1.5 描边
+- [ ] 弹层只用 `ErgenDialogCard` / `showErgenConfirmDialog`
+- [ ] Toast 只用 `lib/common/widget/ergen/toast/`（D2 决定接线方式后）
+- [ ] 页面左右边距 16；底部留白按 24 / 80 / 84 三档
+- [ ] 数字用 `ErgenType.number*` + `FontFeature('tnum')`
+- [ ] 无 `BackdropFilter`、无 10% 白半透明容器
+
+---
+
+## 5. 风险与坑
+
+| # | 风险 | 影响 | 对策 |
+|---|---|---|---|
+| R1 | 消费端 token 使用 `Color.withValues(alpha:)`，需 Flutter ≥ 3.27；而机器 PATH 上的 `flutter` 是 **3.22.1-ohos-1.1.1**（鸿蒙分支） | 用错 SDK 会编译失败；若鸿蒙包必须用 3.22.1，则 token 代码整体不可用 | 统一用 `fvm flutter`（3.27.4）。若后续要出鸿蒙包，在 token 层加 `withAlpha` 兼容封装或集中替换为 `withOpacity`（Phase 1 落地时确认鸿蒙构建链） |
+| R2 | `PageScaffold` 的 `extendBody=true` / `extendBodyBehindAppBar=true` 是玻璃栏压住内容的前提，改 false 后所有页首屏内边距失效 | 首屏内容被顶栏/底栏遮住 | Phase 2 先定 `PageScaffold` 新契约，再逐页删除「SliverToBoxAdapter 手工补 92」这类补偿代码 |
+| R3 | `fontSize32 → 字阶` 不是等比缩放，32px 换 18px 后卡片信息密度减半 | `plan` 订单卡版式必须重排，只改 style 会挤成一团 | Phase 2 的样板间必须先定版式，再铺到其它卡片 |
+| R4 | `MyTheme`（Hive 里的 `darkMode` / `themeColor` / `canvasColor`）未下线前，`Theme.of(context)` 那 121 处引用会继续拿到非 ERGEN 值 | 「底座搬完但页面还是黑的」 | Phase 1 不动 `main.dart`；Phase 2 临时切 `AppTheme.light` 验证；`MyTheme` 下线随 D3 一起在 Phase 4 收口 |
+| R5 | 商家端没有「列表页 / 表单页」模板，`CapsuleTabBar` / `SectionTitle` 之外需自建组合组件 | 不能 1:1 对照消费端 24 屏 | 预期自建 3 个：`PlanGroupTabBar`、表单页骨架（label + field + 底部操作栏）、设置列表分组 |
+| R6 | `showTextToast` 64 处调用带 `BuildContext`，消费端新版不带 | 直接替换要改 64 处 | D2：先落组件不接线，改造相关页面时再定签名 |
+
+---
+
+## 6. 工具链
+
+| 项 | 值 |
+|---|---|
+| Flutter | 3.27.4（fvm）；`.fvmrc` 已固定 |
+| Dart | 3.6.2 |
+| 命令 | `fvm flutter pub get` / `fvm flutter analyze` / `fvm flutter run` |
+| 设计基准 | 393×852，最小 360，最大 430，平板内容宽 ≤480 居中 |
+| 字体许可 | `assets/fonts/OFL.txt` 随包 |
+
+---
+
+## 7. 进度日志
+
+| 日期 | 阶段 | 备注 |
+|---|---|---|
+| 2026-11-30 | Phase 0 | 分支 `feat/ergen-ui-migration` 建立；字体与 `fonts:` 段落地；确认 fvm 3.27.4；D1 定为 MaterialSymbol |
