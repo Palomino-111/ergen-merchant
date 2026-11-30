@@ -64,7 +64,7 @@
 
 | ID | 决策 | 结论 | 理由 |
 |---|---|---|---|
-| D1 | 底栏/图标走 SVG 还是字体？ | **走 MaterialSymbol（不引入 `flutter_svg`）** | 零新依赖、零资源体积；DESIGN.md §3.1 本就以 Material Symbols 为图标标准。代价：`CapsuleTabBar` 的 `SvgIcon` 字段要改成 `IconData`/`String`（MaterialSymbol 连字名）。 |
+| D1 | 底栏/图标走 SVG 还是字体？ | **走 MaterialSymbol，不引入 `flutter_svg`（已落地）** | 零新依赖、零资源体积；DESIGN.md §3.1 本就以 Material Symbols 为图标标准。代价：`CapsuleTabBar` 的 `SvgIcon` 字段要改成 `IconData`/`String`（MaterialSymbol 连字名）。 |
 | D2 | Toast 怎么过渡？（消费端 `showTextToast(String)` 不带 context，商家端带 context 且 64 处调用） | **暂缓**，Phase 1 只把组件搬进 `lib/common/widget/ergen/toast/`，不动 `lib/common/utility/toast.dart` | 等 Phase 3 逐屏改到相关页面时再定「兼容壳 vs 全量改签名」 |
 | D3 | 深色模式与 17 色主题是否下线？ | **暂缓**，Phase 1 不碰 `main.dart` 主题与 `MyTheme` | Phase 2 切片时临时切 `AppTheme.light` 验证，并在该 PR 的复查点拍板是否彻底下线 |
 
@@ -99,7 +99,7 @@ Phase 0 落地后的 analyze 基线（`fvm flutter analyze --no-pub`，2026-11-3
 | info | 85 | 绝大多数是 `withOpacity` 的 `deprecated_member_use`（迁移到 `withValues` 会随 Phase 3 逐屏消掉） |
 | 合计 | 93 | 后续每个 Phase 的验收线：**error 保持 0，warning/info 只减不增** |
 
-### Phase 1 · 底座移植（约 1–1.5 天）
+### Phase 1 · 底座移植（已完成）
 
 1. 搬 token 到 `lib/common/theme/`（从消费端 `lib/core/theme/` 原样复制）：
    - `app_colors.dart`（`ErgenColors`，封闭色板）
@@ -120,6 +120,48 @@ Phase 0 落地后的 analyze 基线（`fvm flutter analyze --no-pub`，2026-11-3
 5. 本阶段不碰 `lib/main.dart`、不删 `MyTheme`、不改 `Dimensions`。
 
 验收：`fvm flutter analyze` 无新增 issue；`grep -r "flutter_travel_concept" lib/` 为 0；`pubspec.yaml` 无 `flutter_svg`。
+
+#### 落地结果（2026-11-30）
+
+token（`lib/common/theme/`）：
+
+| 文件 | 内容 |
+|---|---|
+| [app_colors.dart](lib/common/theme/app_colors.dart) | `ErgenColors` 封闭色板 |
+| [app_typography.dart](lib/common/theme/app_typography.dart) | `ErgenType` 字阶 + `fontFamily` / `fontFamilyFallback` |
+| [app_spacing.dart](lib/common/theme/app_spacing.dart) | `ErgenSpacing` / `ErgenRadius` / `ErgenElevation` / `ErgenMotion` / `ErgenDuration` |
+| [app_size.dart](lib/common/theme/app_size.dart) | `ErgenSize` |
+| [system_ui_overlay.dart](lib/common/theme/system_ui_overlay.dart) | 状态栏样式 |
+| [ergen_theme.dart](lib/common/theme/ergen_theme.dart) | `ErgenTheme.light`（消费端 `app_theme.dart`，类名 `AppTheme` → `ErgenTheme`） |
+
+**为什么改名**：商家端现有 [app_theme.dart](lib/common/theme/app_theme.dart) 仍被 [main.dart](lib/main.dart) 引用（`AppTheme.dark`），同名类会在迁移期造成 import 歧义。Phase 2 开始用 `ErgenTheme.light`，Phase 4 再删旧文件。
+
+组件（`lib/common/widget/ergen/`）：`ergen_button.dart`、`container_card.dart`、`tag_pill.dart`、`pressable_scale.dart`、`borderless_field.dart`、`section_title.dart`、`material_symbol.dart`、`ergen_app_bar_scaffold.dart`、`ergen_dialog_card.dart`、`ergen_confirm_dialog.dart`、`ergen_empty_state.dart`、`ergen_loading_indicator.dart`、`ergen_progress.dart`、`ergen_range_bar.dart`、`skeleton.dart`、`capsule_tab_bar.dart`、`page_scaffold_v2.dart`、`load_status/`、`toast/`。
+
+按 D1 做的三处适配：
+
+1. [capsule_tab_bar.dart](lib/common/widget/ergen/capsule_tab_bar.dart)：`SvgIcon(assetName:)` → `MaterialSymbol(name)`；`CapsuleTabItem.icon` 的语义从「SVG 资源名」改为「Material Symbols 连字名」。
+2. [ergen_loading_indicator.dart](lib/common/widget/ergen/ergen_loading_indicator.dart)：中心叶子原本是 `SvgPicture.asset('assets/icon/leaf_green.svg')`，改为 `MaterialSymbol('eco')` + `brandLime`。
+3. [ergen_app_bar_scaffold.dart](lib/common/widget/ergen/ergen_app_bar_scaffold.dart)：由消费端 `app_bar_scaffold_new.dart` 改名，避免与现有 [app_bar_scaffold.dart](lib/common/widget/app_bar_scaffold.dart) 撞名；类名仍是 `AppBarScaffold`。
+
+照抄消费端的两条硬约束（别踩）：
+
+- `ErgenTheme.light` 是 `useMaterial3: false`，且**刻意不注入 `textTheme`**：`ErgenType` 各档行高偏大，一旦成为全局默认会顶穿「固定高度卡片」的版式。字阶一律显式写 `ErgenType.*`。
+- `toast/` 只落地不接线（D2）：[toast.dart](lib/common/utility/toast.dart) 的 64 处调用保持原样。
+
+验证结果：
+
+| 检查 | 结果 |
+|---|---|
+| `fvm flutter analyze --no-pub` | 0 error / 8 warning / 85 info，与 Phase 0 基线一致（新增目录 0 issue） |
+| `grep flutter_travel_concept lib/` | 0 |
+| `pubspec.yaml` 是否含 `flutter_svg` | 否（D1） |
+| `fvm flutter test test/ergen_ui_smoke_test.dart` | 4 passed |
+| `fvm flutter test`（全量） | 26 passed |
+
+新增 [ergen_ui_smoke_test.dart](test/ergen_ui_smoke_test.dart)：断言 `ErgenTheme.light` 的 canvas 底 / 顶栏 56 / 品牌字族，`CapsuleTabBar` 两段选段回调（选中段不再响应点击），`ErgenButton` 点击，以及卡片+标签+空态+输入框组合渲染不抛异常。
+
+同时删除 `test/widget_test.dart`：`flutter create` 留下的计数器模板测试，`pumpWidget(const MyApp())` 后断言「0/1」并点 `Icons.add`，在本工程永远不可能通过（`MyApp` 是真实 App 且依赖 Hive/GetX 初始化），CI 也不跑 `flutter test`。
 
 ### Phase 2 · 垂直切片验证（约 1 天）
 
@@ -199,3 +241,4 @@ Phase 0 落地后的 analyze 基线（`fvm flutter analyze --no-pub`，2026-11-3
 | 日期 | 阶段 | 备注 |
 |---|---|---|
 | 2026-11-30 | Phase 0 | 分支 `feat/ergen-ui-migration` 建立；字体与 `fonts:` 段落地；确认 fvm 3.27.4；D1 定为 MaterialSymbol |
+| 2026-11-30 | Phase 1 | 7 个 token 文件 + 20 个组件落地；`ErgenTheme` 改名避撞；`capsule_tab_bar` / `ergen_loading_indicator` 按 D1 去掉 SVG；新增冒烟测试 4 例；analyze 与基线持平 |
