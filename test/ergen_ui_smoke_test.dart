@@ -99,6 +99,59 @@ void main() {
     expect(pressed, 1);
   });
 
+  testWidgets('主框架：底栏占位不压内容（393×852）', (WidgetTester tester) async {
+    // 主框架的几何约定（Phase 2）：底栏是 bottomNavigationBar + SafeArea，
+    // 内容区 extendBody: false。这几条一起写错就会出现「最后一张卡被胶囊挡住」
+    // 或者「底栏悬空一条 canvas」。用固定视口把数值钉住。
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (BuildContext context) => Theme(
+            data: ErgenTheme.light(context: context),
+            child: Scaffold(
+              backgroundColor: ErgenColors.canvas,
+              extendBody: false,
+              body: const SizedBox.expand(key: ValueKey<String>('body')),
+              bottomNavigationBar: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.fromLTRB(
+                  ErgenSpacing.page,
+                  ErgenSpacing.sm,
+                  ErgenSpacing.page,
+                  ErgenSpacing.sm,
+                ),
+                child: Align(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: CapsuleTabBar(
+                    items: const <CapsuleTabItem>[
+                      CapsuleTabItem(icon: 'inventory_2', label: '生产计划'),
+                      CapsuleTabItem(icon: 'person', label: '我的'),
+                    ],
+                    selectedIndex: 1,
+                    onSelected: (int _) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(CapsuleTabBar)).height,
+      CapsuleTabBar.capsuleHeight,
+    );
+    // 852 - (12 + 56 + 12) = 772：底栏让出多少高度，内容区就少多少。
+    expect(tester.getSize(find.byKey(const ValueKey<String>('body'))).height, 772);
+  });
+
   testWidgets('卡片/标签/标题/空态/输入框组合渲染不抛异常', (WidgetTester tester) async {
     await tester.pumpWidget(
       _host(

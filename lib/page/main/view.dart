@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:zheergen_merchant_end/common/utility/common.dart';
-import '../../common/dimensions.dart';
-import '../../common/push/tpns_service.dart';
-import '../../common/widget/page_scaffold.dart';
+import 'package:zheergen_merchant_end/common/push/tpns_service.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/capsule_tab_bar.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
+
 import 'logic.dart';
 import 'my/view.dart';
 import 'plan/view.dart';
 
-/// 主页面：生产计划 + 我的，两个 tab。
+/// 商家端主框架：内容区（生产计划 / 我的）+ 悬浮胶囊底栏。
 ///
-/// 改成 StatefulWidget 的原因：需要在首帧之后消费「冷启动被通知拉起」时
-/// TpnsService 暂存的 pending orderId。StatelessWidget 没有生命周期钩子，
-/// 硬塞在 build 里会每次重建都触发一次跳转。
+/// 底栏不再用 `TabBar` + 高斯模糊玻璃（那是 BlackHole 模板的遗产），
+/// 改成 ERGEN 的 `CapsuleTabBar`：白胶囊 56 高、选中块是 ink 实心胶囊，
+/// 悬浮在 canvas 之上，左右各留 16，下方留 12 并吃满安全区。
 class MainPage extends StatefulWidget {
-  const MainPage({Key? key}) : super(key: key);
+  const MainPage({super.key});
 
   @override
   State<MainPage> createState() => _MainPageState();
@@ -24,122 +26,70 @@ class _MainPageState extends State<MainPage> {
   final logic = Get.put(MainLogic());
   final state = Get.find<MainLogic>().state;
 
+  /// 图标是 Material Symbols 连字名（D1：不引 flutter_svg 的那套 asset）。
+  static const List<CapsuleTabItem> _tabItems = <CapsuleTabItem>[
+    CapsuleTabItem(icon: 'inventory_2', label: '生产计划'),
+    CapsuleTabItem(icon: 'person', label: '我的'),
+  ];
+
   @override
   void initState() {
     super.initState();
-    // 首帧之后才消费 pending：TabController.animateTo 要求 controller
-    // 已经 attach 到 TabBarView（首帧 build 完成才算），否则跳转会无效。
+    // 内容区可以左右滑，也可以被代码跳转（点推送），两种都会改 index，
+    // 底栏的选中块要跟着走，所以监听 controller 而不是只认 onTap。
+    logic.mainTabController.addListener(_handleTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final pendingOrderId = TpnsService.I.consumePendingOrderId();
-      if (pendingOrderId != null && mounted) {
-        logic.jumpToPendingOrder(pendingOrderId);
+      // 先渲染首帧，等首页挂载完成后再处理可能的待办订单跳转
+      if (!mounted) return;
+      final orderId = TpnsService.I.consumePendingOrderId();
+      if (orderId != null) {
+        logic.jumpToPendingOrder(orderId);
       }
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    return PageScaffold(
-      body: Stack(
-        children: [
-          TabBarView(
-            controller: logic.mainTabController,
-            // TODO 由于有两层TabBarView嵌套，会导致回弹效果在外层会失效，
-            // 尝试了一下使用NestedScrollView，没解决，后续再看一下怎么处理，
-            // 所以先把回弹效果向都去掉，让内外保持一致
-            // physics: BouncingScrollPhysics(),
-            children: [
-              PlanPage(),
-              // TODO 测试版本先暂时不管订单管理 只需要生成计划就够了 后续慢慢迭代
-              // OrderPage(),
-              MyPage(),
-            ],
-          ),
-          buildTabBar(context),
-        ],
-      ),
-    );
+  void dispose() {
+    logic.mainTabController.removeListener(_handleTabChanged);
+    super.dispose();
   }
 
-  Widget buildTabBar(BuildContext context) {
-    return Positioned(
-      bottom: 0,
-      width: MediaQuery.of(context).size.width,
-      child: Container(
-        margin: EdgeInsets.all(
-          Dimensions.margin16,
+  void _handleTabChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PageScaffold(
+      backgroundColor: ErgenColors.canvas,
+      // 底栏是「浮」在页面之上的视觉语言，但不让内容滚到它下面：
+      // extendBody false 时 Scaffold 会为底栏留出高度，列表最后一项
+      // 不会被胶囊挡住，滚动到底也停在胶囊上沿。
+      extendBody: false,
+      extendBodyBehindAppBar: false,
+      body: TabBarView(
+        controller: logic.mainTabController,
+        children: [PlanPage(), MyPage()],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(
+          ErgenSpacing.page,
+          ErgenSpacing.sm,
+          ErgenSpacing.page,
+          ErgenSpacing.sm,
         ),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-        ),
-        clipBehavior: Clip.hardEdge,
-        child: BackdropFilter(
-          filter: buildImageFilter(),
-          child: Container(
-            padding: EdgeInsets.all(
-              Dimensions.padding16,
-            ),
-            width: MediaQuery.of(context).size.width,
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurface.withOpacity(0.1),
-            child: TabBar(
-              controller: logic.mainTabController,
-              labelPadding: EdgeInsets.only(
-                left: Dimensions.padding16,
-                right: Dimensions.padding16,
-              ),
-              isScrollable: true,
-              indicatorWeight: 0,
-              indicator: ShapeDecoration(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    Dimensions.borderRadius12,
-                  ),
-                ),
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withOpacity(0.1),
-              ),
-              tabs: [
-                Container(
-                  height: Dimensions.button60,
-                  alignment: Alignment.center,
-                  child: Text(
-                    "生产计划",
-                    style: TextStyle(
-                      fontSize: Dimensions.fontSize32,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                // TODO 测试版本先暂时不管订单管理 只需要生成计划就够了 后续慢慢迭代
-                // Container(
-                //   height: Dimensions.button60,
-                //   alignment: Alignment.center,
-                //   child: Text(
-                //     "订单管理",
-                //     style: TextStyle(
-                //       fontSize: Dimensions.fontSize32,
-                //       color: Theme.of(context).colorScheme.onSurface,
-                //     ),
-                //   ),
-                // ),
-                Container(
-                  height: Dimensions.button60,
-                  alignment: Alignment.center,
-                  child: Text(
-                    "我的",
-                    style: TextStyle(
-                      fontSize: Dimensions.fontSize32,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+        child: Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: CapsuleTabBar(
+            items: _tabItems,
+            selectedIndex: logic.mainTabController.index,
+            onSelected: (index) {
+              if (index == logic.mainTabController.index) return;
+              logic.mainTabController.animateTo(index);
+            },
           ),
         ),
       ),

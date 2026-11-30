@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:fluwx/fluwx.dart';
 import 'package:get/get.dart';
@@ -18,9 +19,9 @@ import 'common/getx/controller/account_controller.dart';
 import 'common/getx/controller/meal_delivery_order_controller/realtime_controller.dart';
 import 'common/getx/controller/merchant_controller.dart';
 import 'common/hive_names.dart';
-import 'common/theme/app_theme.dart';
+import 'common/theme/ergen_theme.dart';
+import 'common/theme/system_ui_overlay.dart';
 import 'package:flutter_gen/gen_l10n/app_localizations.dart';
-import 'common/utility/common.dart';
 import 'common/push/tpns_service.dart';
 import 'page/main/logic.dart';
 
@@ -155,9 +156,12 @@ class MyApp extends StatelessWidget {
         userHasSignedTheRelevantAgreement ? MainPage() : SignAgreementPage();
 
     return GetMaterialApp(
-      title: AppTheme.appName,
-      theme: AppTheme.dark(context: context),
-      darkTheme: AppTheme.dark(context: context),
+      title: ErgenTheme.appName,
+      // D3 未决：深色模式入口暂不下线，但深色包也走 ERGEN 亮色主题
+      // （消费端「深色仅冒烟、无入口」的同一策略）。MyTheme 的 17 色
+      // accent 开关已没有任何 UI 入口，等 Phase 3 一起清。
+      theme: ErgenTheme.light(context: context),
+      darkTheme: ErgenTheme.light(context: context),
       home: home,
       localizationsDelegates: [
         AppLocalizations.delegate,
@@ -171,19 +175,11 @@ class MyApp extends StatelessWidget {
         // 初始化BotToastInit
         final botToastBuilder = BotToastInit();
         final botToastTree = botToastBuilder(context, child);
-        return Stack(
-          children: [
-            botToastTree,
-            // 状态栏背景
-            ClipRect(
-              child: BackdropFilter(
-                filter: buildImageFilter(),
-                child: Container(
-                  height: MediaQuery.of(context).padding.top,
-                ),
-              ),
-            ),
-          ],
+        // 状态栏不再铺一层高斯模糊：ERGEN 的系统栏是透明的，颜色直接由
+        // 页面底色（canvas）透上来，图标颜色跟着 brightness 走。
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: defaultSystemUiOverlayStyle(context),
+          child: botToastTree,
         );
       },
       navigatorObservers: [BotToastNavigatorObserver()],

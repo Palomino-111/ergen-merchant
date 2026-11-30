@@ -1,6 +1,4 @@
-import 'package:animated_text_kit/animated_text_kit.dart';
 import 'package:easy_refresh/easy_refresh.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -8,23 +6,38 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zheergen_merchant_end/common/easy_refresh/my_phoenix_footer.dart';
 import 'package:zheergen_merchant_end/common/easy_refresh/my_phoenix_header.dart';
-import 'package:zheergen_merchant_end/common/models/delivery_status.dart';
-import 'package:zheergen_merchant_end/common/widget/page_scaffold.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/meal_delivery_order_controller/meal_delivery_order_list_controller.dart';
-import 'package:zheergen_merchant_end/page/main/logic.dart';
+import 'package:zheergen_merchant_end/common/models/delivery_status.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
+import 'package:zheergen_merchant_end/common/theme/app_typography.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/container_card.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_button.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_confirm_dialog.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_empty_state.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/material_symbol.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/tag_pill.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/toast/toast_utils.dart'
+    as ergen_toast;
 import 'package:zheergen_merchant_end/common/widget/keep_alive_scaffold.dart';
-import '../../../common/dimensions.dart';
+import 'package:zheergen_merchant_end/page/main/logic.dart';
+import 'package:zheergen_merchant_end/page/main/plan/widgets/plan_group_tab_bar.dart';
+
 import '../../../common/exception/showable_exception.dart';
 import '../../../common/models/dish_sku.dart';
 import '../../../common/models/dispatch_result.dart';
 import '../../../common/models/meal.dart';
 import '../../../common/models/meal_delivery_order.dart';
 import '../../../common/utility/common.dart';
-import '../../../common/utility/toast.dart';
-import '../../../common/widget/app_bar_scaffold.dart';
-import '../../../common/widget/dialog/text_dialog.dart';
 import 'logic.dart';
 
+/// 生产计划：商家每天开着的那一屏。
+///
+/// ERGEN 化之后这一屏的骨架变成了「页内 h1 + 白胶囊分组条 + 卡片列表」：
+/// - 没有 AppBar。标题直接写成页面里的 h1（28/700），顶栏留给滚动内容自己用；
+/// - 分组条是自绘胶囊（[PlanGroupTabBar]），不再是压在内容上的半透明 TabBar；
+/// - 订单卡是白底 r20 卡片，信息按「时间 → 菜品 → 单号 → 操作」从上往下排。
 class PlanPage extends StatefulWidget {
   const PlanPage({Key? key}) : super(key: key);
 
@@ -46,16 +59,12 @@ class PlanStatefulWidget extends State<PlanPage>
       assignId: true,
       builder: (logic) {
         return PageScaffold(
-          appBar: AppBarScaffold(
-            leadingWidth: 0,
-            leading: SizedBox(),
-            title: buildTabBar(context),
-            actions: [
-              SizedBox(),
-            ],
-          ),
+          backgroundColor: ErgenColors.canvas,
+          extendBody: false,
+          extendBodyBehindAppBar: false,
           body: Column(
             children: [
+              buildHeader(context),
               Expanded(
                 child: NotificationListener<ScrollNotification>(
                   onNotification: (ScrollNotification notification) {
@@ -74,7 +83,6 @@ class PlanStatefulWidget extends State<PlanPage>
                   },
                   child: TabBarView(
                     controller: mainLogic.planTabController,
-                    // physics: PageScrollPhysics(),
                     // tab 顺序 = orderControllers 顺序 = DeliveryStatusGroup 声明顺序
                     children: [
                       for (final MealDeliveryOrderListController controller
@@ -93,84 +101,59 @@ class PlanStatefulWidget extends State<PlanPage>
     );
   }
 
-  Widget buildTabBar(BuildContext context) {
-    return Container(
-      alignment: Alignment.centerLeft,
-      margin: EdgeInsets.only(
-        left: Dimensions.margin16,
-      ),
-      clipBehavior: Clip.hardEdge,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.all(
-          Radius.circular(Dimensions.borderRadius12),
-        ),
-        // 原来是 sigma 10 的 BackdropFilter：tab 栏压在滚动列表上，
-        // 每帧都要重算一次全宽高斯模糊，是滚动时**常驻**的成本
-        // （和订单数量无关，但一直都在，几百条时和 chip 的模糊叠加更明显）。
-        // 换成 80% 黑的半透明块：暗色主题下观感几乎一致，且不产生离屏层。
-        // 想调通透程度就改这里的 alpha（0xCC = 80%）。
-        color: const Color(0xCC000000),
-      ),
-      child: TabBar(
-        controller: mainLogic.planTabController,
-        dividerHeight: 0,
-        tabAlignment: TabAlignment.start,
-        labelPadding: EdgeInsets.zero,
-        isScrollable: true,
-        // 去掉水波纹效果
-        overlayColor: WidgetStateProperty.all(Colors.transparent),
-        indicatorWeight: 0,
-        indicator: ShapeDecoration(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(
-              Dimensions.borderRadius12,
+  /// 页头：标题 + 刷新。
+  ///
+  /// 原来这一整条是 AppBar 里的滚动 TabBar，现在拆成「静态页头 + 滚动内容」，
+  /// 所以刷新动作要有地方放 —— 放在标题右边，跟手指下拉刷新是同一个入口。
+  Widget buildHeader(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ErgenSpacing.page,
+              ErgenSpacing.xs,
+              ErgenSpacing.page,
+              ErgenSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '生产计划',
+                    style: ErgenType.h1,
+                  ),
+                ),
+                _HeaderIconAction(
+                  icon: 'refresh',
+                  tooltip: '刷新',
+                  onTap: refreshCurrentGroup,
+                ),
+              ],
             ),
           ),
-          color: Theme.of(
-            context,
-          ).colorScheme.onSurface.withOpacity(0.1),
-        ),
-        tabs: [
-          for (final MealDeliveryOrderListController controller
-              in logic.orderControllers)
-            buildGroupTab(context, controller),
+          PlanGroupTabBar(
+            tabController: mainLogic.planTabController,
+            controllers: logic.orderControllers,
+          ),
+          const SizedBox(height: ErgenSpacing.sm),
         ],
-        indicatorColor: Theme.of(
-          context,
-        ).colorScheme.secondary,
       ),
     );
   }
 
-  /// 一个分组 tab 的标题。
+  /// 刷新当前分组。
   ///
-  /// 「待制作」带角标（商家最关心的就是还有多少单没做），
-  /// 其余分组不带：角标要额外一次 count 请求，而它们不是待办。
-  Widget buildGroupTab(
-    BuildContext context,
-    MealDeliveryOrderListController controller,
-  ) {
-    final DeliveryStatusGroup group = controller.group;
-    final TextStyle textStyle = TextStyle(
-      fontSize: Dimensions.fontSize32,
-      color: Theme.of(context).colorScheme.onSurface,
-    );
-    return Container(
-      height: Dimensions.button60,
-      alignment: Alignment.center,
-      padding: EdgeInsets.only(
-        left: Dimensions.margin16,
-        right: Dimensions.margin16,
-      ),
-      child: group.countBadge
-          ? Obx(
-              () => Text(
-                '${group.label}（${controller.count}单）',
-                style: textStyle,
-              ),
-            )
-          : Text(group.label, style: textStyle),
-    );
+  /// 走 EasyRefresh 的 callRefresh，而不是直接调 controller.fetch：
+  /// 按钮和下拉手势两条路径必须落在同一套回调上（都有 toast、都会复位分页），
+  /// 否则「按钮刷完还能继续加载」这种状态差异迟早会咬人。
+  void refreshCurrentGroup() {
+    final index = mainLogic.planTabController.index;
+    if (index < 0 || index >= logic.orderControllers.length) return;
+    final controller = logic.orderControllers[index];
+    state.easyRefreshControllers[controller.group]?.callRefresh();
   }
 
   @override
@@ -190,113 +173,97 @@ class PlanStatefulWidget extends State<PlanPage>
   ) {
     final EasyRefreshController easyRefreshController =
         state.easyRefreshControllers[controller.group]!;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.all(
-          Radius.circular(Dimensions.borderRadius12),
-        ),
-      ),
-      clipBehavior: Clip.hardEdge,
-      child: EasyRefresh(
-        refreshOnStart: true,
-        canRefreshAfterNoMore: true,
-        canLoadAfterNoMore: true,
-        onRefresh: () async {
-          try {
-            await controller.fetchMealDeliveryOrders(isRefresh: true);
-            showTextToast(context, "🥳 刷新成功");
-            if (!controller.hasMore) {
-              return IndicatorResult.noMore;
-            }
-            return IndicatorResult.success;
-          } on ShowableException catch (e) {
-            showTextToast(context, e.message);
-          } catch (e) {
-            showTextToast(context, "未知错误");
-          }
-          return IndicatorResult.fail;
-        },
-        onLoad: () async {
+    return EasyRefresh(
+      refreshOnStart: true,
+      canRefreshAfterNoMore: true,
+      canLoadAfterNoMore: true,
+      onRefresh: () async {
+        try {
+          await controller.fetchMealDeliveryOrders(isRefresh: true);
+          ergen_toast.showTextToast('已刷新');
           if (!controller.hasMore) {
-            showTextToast(context, "😂 没有更多数据了哦！");
             return IndicatorResult.noMore;
           }
-          try {
-            await controller.fetchMealDeliveryOrders(isRefresh: false);
-            showTextToast(context, "🥳 加载成功");
-            if (!controller.hasMore) {
-              return IndicatorResult.noMore;
-            }
-            return IndicatorResult.success;
-          } on ShowableException catch (e) {
-            showTextToast(context, e.message);
-          } catch (e) {
-            showTextToast(context, "未知错误");
+          return IndicatorResult.success;
+        } on ShowableException catch (e) {
+          ergen_toast.showTextToast(e.message);
+        } catch (e) {
+          ergen_toast.showTextToast('未知错误');
+        }
+        return IndicatorResult.fail;
+      },
+      onLoad: () async {
+        if (!controller.hasMore) {
+          ergen_toast.showTextToast('没有更多数据了');
+          return IndicatorResult.noMore;
+        }
+        try {
+          await controller.fetchMealDeliveryOrders(isRefresh: false);
+          ergen_toast.showTextToast('加载成功');
+          if (!controller.hasMore) {
+            return IndicatorResult.noMore;
           }
-          return IndicatorResult.fail;
-        },
-        controller: easyRefreshController,
-        header: MyPhoenixHeader(
-          context,
-          position: IndicatorPosition.locator,
-          margin: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-          ),
+          return IndicatorResult.success;
+        } on ShowableException catch (e) {
+          ergen_toast.showTextToast(e.message);
+        } catch (e) {
+          ergen_toast.showTextToast('未知错误');
+        }
+        return IndicatorResult.fail;
+      },
+      controller: easyRefreshController,
+      header: MyPhoenixHeader(
+        context,
+        position: IndicatorPosition.locator,
+        margin: const EdgeInsets.only(
+          left: ErgenSpacing.page,
+          right: ErgenSpacing.page,
         ),
-        footer: MyPhoenixFooter(
-          context,
-          position: IndicatorPosition.locator,
-          margin: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-          ),
+      ),
+      footer: MyPhoenixFooter(
+        context,
+        position: IndicatorPosition.locator,
+        margin: const EdgeInsets.only(
+          left: ErgenSpacing.page,
+          right: ErgenSpacing.page,
         ),
-        child: CustomScrollView(
-          slivers: [
-            // 状态栏 + 导航栏占位
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: MediaQuery.of(context).padding.top +
-                    AppBarScaffold.appBarHeight,
-              ),
-            ),
-            // Header
-            const HeaderLocator.sliver(),
-            Obx(
-              () => controller.orders.isEmpty
-                  ? buildEmpty(context, controller.group.emptyText)
-                  : SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          return buildMealDeliveryOrder(
-                            context,
-                            controller.orders[index],
-                            index,
-                            showStatus: controller.group.showItemStatus,
-                          );
-                        },
-                        childCount: controller.orders.length,
-                      ),
+      ),
+      child: CustomScrollView(
+        slivers: [
+          // 页头是静态的（在 Column 里），列表从第一条数据直接开始，不需要
+          // 再拿 AppBar 高度做占位。
+          const HeaderLocator.sliver(),
+          Obx(
+            () => controller.orders.isEmpty
+                ? buildEmpty(context, controller.group.emptyText)
+                : SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        return buildMealDeliveryOrder(
+                          context,
+                          controller.orders[index],
+                          index,
+                          showStatus: controller.group.showItemStatus,
+                        );
+                      },
+                      childCount: controller.orders.length,
                     ),
+                  ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: controller.orders.isEmpty
+                  ? ErgenSpacing.xl
+                  : ErgenSpacing.md,
             ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: Dimensions.padding16,
-              ),
-            ),
-            const FooterLocator.sliver(),
-            // 底部导航栏占位
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: MediaQuery.of(context).padding.bottom +
-                    Dimensions.padding16 +
-                    Dimensions.padding16 * 2 +
-                    Dimensions.button60,
-              ),
-            ),
-          ],
-        ),
+          ),
+          const FooterLocator.sliver(),
+          // 底栏是 Scaffold 的 bottomNavigationBar（extendBody: false），
+          // 已经占掉了自己的高度，这里只留一点呼吸空间。
+          const SliverToBoxAdapter(
+            child: SizedBox(height: ErgenSpacing.xxl),
+          ),
+        ],
       ),
     );
   }
@@ -309,286 +276,144 @@ class PlanStatefulWidget extends State<PlanPage>
     // 只有「已结束」组混着已送达/已收货/已取消才需要（见 DeliveryStatusGroup）
     required bool showStatus,
   }) {
-    final deliveryStatus = DeliveryStatus.fromKey(mealDeliveryOrder.status);
-    final notShowDispatchButton =
-        deliveryStatus != DeliveryStatus.awaitingPreparation &&
-            deliveryStatus != DeliveryStatus.preparing;
+    final DeliveryStatus? deliveryStatus =
+        DeliveryStatus.fromKey(mealDeliveryOrder.status);
+    final bool canDispatch =
+        deliveryStatus == DeliveryStatus.awaitingPreparation ||
+            deliveryStatus == DeliveryStatus.preparing;
     final bool isCancelled = deliveryStatus == DeliveryStatus.cancelled;
-    final Widget card = Container(
-      padding: EdgeInsets.only(
-        top: index == 0 ? 0 : Dimensions.padding16,
-        left: Dimensions.padding16,
-        right: Dimensions.padding16,
+
+    final Widget card = ContainerCard(
+      margin: EdgeInsets.fromLTRB(
+        ErgenSpacing.page,
+        index == 0 ? ErgenSpacing.xs : ErgenSpacing.sm,
+        ErgenSpacing.page,
+        0,
       ),
-      child: CupertinoButton(
-        minSize: Dimensions.button60,
-        padding: EdgeInsets.only(
-          left: Dimensions.padding16,
-          right: Dimensions.padding16,
-          top: Dimensions.padding16,
-          bottom: Dimensions.padding16,
-        ),
-        borderRadius: BorderRadius.all(
-          Radius.circular(Dimensions.borderRadius12),
-        ),
-        child: Column(
-          children: [
-            // 预计送达时间
-            Row(
-              children: [
+      padding: const EdgeInsets.all(ErgenSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 时间 + 状态：卡片的第一眼信息，数字用 tnum 对齐
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                // TODO(li): 出餐时间（出餐时间 = 用户用餐时间/送达时间 - 配送所需时间 - 出餐时间buffer【5分钟】），先暂时直接使用预计送达时间
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('预计送达', style: ErgenType.caption),
+                    const SizedBox(height: ErgenSpacing.xxs),
+                    Text(
+                      planDateFormat.format(mealDeliveryOrder.deliveryTime),
+                      style: ErgenType.numberSmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (showStatus && deliveryStatus != null) ...[
+                const SizedBox(width: ErgenSpacing.xs),
+                TagPill(
+                  deliveryStatus.localized(context) ?? '',
+                  backgroundColor: isCancelled
+                      ? ErgenColors.dangerSoft
+                      : ErgenColors.surfaceMuted,
+                  textColor:
+                      isCancelled ? ErgenColors.danger : ErgenColors.inkSecondary,
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: ErgenSpacing.sm),
+          buildFoodsSection(mealDeliveryOrder),
+          const SizedBox(height: ErgenSpacing.sm),
+          // 单号 + 复制：单号是商家跟客服/骑手沟通时的唯一凭据，要能一眼找到
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '配送单 ${mealDeliveryOrder.id}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ErgenType.caption.copyWith(
+                    color: ErgenColors.inkTertiary,
+                  ),
+                ),
+              ),
+              _CardTextAction(
+                icon: 'content_copy',
+                label: '复制',
+                onTap: () => _copyOrderId(mealDeliveryOrder),
+              ),
+            ],
+          ),
+          const SizedBox(height: ErgenSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: ErgenButton(
+                  label: '联系客户',
+                  height: 44,
+                  variant: ErgenButtonVariant.secondary,
+                  labelStyle: ErgenType.button,
+                  onPressed: () => _callCustomer(mealDeliveryOrder),
+                ),
+              ),
+              if (canDispatch) ...[
+                const SizedBox(width: ErgenSpacing.sm),
                 Expanded(
-                  // TODO(li): 出餐时间（出餐时间 = 用户用餐时间/送达时间 - 配送所需时间 - 出餐时间buffer【5分钟】），先暂时直接使用预计送达时间
-                  child: Text(
-                    "预计送达：${planDateFormat.format(mealDeliveryOrder.deliveryTime)}",
-                    textAlign: TextAlign.left,
-                    style: TextStyle(
-                      fontSize: Dimensions.fontSize32,
+                  child: ErgenButton(
+                    label: '派单',
+                    height: 44,
+                    labelStyle: ErgenType.button,
+                    leading: const MaterialSymbol(
+                      'send',
+                      size: 16,
+                      color: ErgenColors.onAction,
+                    ),
+                    onPressed: () => showConfirmDispatchAlertDialog(
+                      context,
+                      mealDeliveryOrder,
                     ),
                   ),
                 ),
               ],
-            ),
-            // 联系客户
-            SizedBox(height: Dimensions.margin16),
-            CupertinoButton(
-              minSize: Dimensions.button60,
-              padding: EdgeInsets.only(
-                left: Dimensions.padding16,
-                right: Dimensions.padding16,
-                top: Dimensions.padding16,
-                bottom: Dimensions.padding16,
-              ),
-              borderRadius: BorderRadius.all(
-                Radius.circular(Dimensions.borderRadius12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "联系客户",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: Dimensions.padding8),
-                  Icon(
-                    size: Dimensions.iconSize32,
-                    Icons.phone_forwarded,
-                  ),
-                ],
-              ),
-              onPressed: () async {
-                canLaunchUrl(
-                  Uri(
-                    scheme: 'tel',
-                    path: mealDeliveryOrder.phone,
-                  ),
-                ).then((bool hasCallSupport) {
-                  if (!hasCallSupport) {
-                    showTextToast(context, "发生异常，请手动拨打");
-                    return;
-                  }
-                  makePhoneCall(
-                    mealDeliveryOrder.phone,
-                  );
-                });
-              },
-              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            ),
-            // Meal信息
-            SizedBox(height: Dimensions.margin16),
-            Container(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                "菜品列表：",
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: Dimensions.fontSize32,
-                ),
-              ),
-            ),
-            // 派单（呼叫骑手）
-            if (!notShowDispatchButton)
-              SizedBox(height: Dimensions.margin16),
-            if (!notShowDispatchButton)
-              buildDispatchButton(context, mealDeliveryOrder),
-            // 菜品列表
-            SizedBox(height: Dimensions.margin16),
-            // 列表接口已经把 meal / dish_sku 嵌套查回来了，直接用，避免每个 item
-            // 再单独查一次餐品（N+1）；只有 meal 关联缺失时才回退到单独查询
-            if (mealDeliveryOrder.meal != null)
-              buildFoods(mealDeliveryOrder.meal!)
-            else if (mealDeliveryOrder.mealId != null)
-              FutureBuilder<Meal?>(
-                future:
-                    logic.mealRepository.getOneById(mealDeliveryOrder.mealId!),
-                builder: (context, snap) {
-                  if (snap.connectionState == ConnectionState.waiting) {
-                    return const Text("加载中...");
-                  }
-                  final meal = snap.data;
-                  if (snap.hasError || meal == null) {
-                    return const Text('菜品获取失败!');
-                  }
-                  return buildFoods(meal);
-                },
-              )
-            else
-              const Text('菜品获取失败!'),
-            // 配送状态
-            if (showStatus) ...[
-              SizedBox(height: Dimensions.margin16),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "配送状态：${deliveryStatus?.localized(context)}",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: Dimensions.fontSize32,
-                  ),
-                ),
-              ),
             ],
-            // 配送订单id
-            SizedBox(height: Dimensions.margin16),
-            Container(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                "配送订单ID：${mealDeliveryOrder.id}",
-                style: TextStyle(
-                  color: Colors.grey,
-                  fontSize: Dimensions.fontSize32,
-                ),
-              ),
-            ),
-            // 复制
-            SizedBox(height: Dimensions.margin16),
-            CupertinoButton(
-              minSize: Dimensions.button60,
-              padding: EdgeInsets.only(
-                left: Dimensions.padding16,
-                right: Dimensions.padding16,
-                top: Dimensions.padding16,
-                bottom: Dimensions.padding16,
-              ),
-              borderRadius: BorderRadius.all(
-                Radius.circular(Dimensions.borderRadius12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "复制",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: Dimensions.padding8),
-                  Icon(
-                    size: Dimensions.iconSize32,
-                    Icons.copy,
-                  ),
-                ],
-              ),
-              onPressed: () async {
-                Clipboard.setData(
-                  ClipboardData(
-                    text: mealDeliveryOrder.id!,
-                  ),
-                );
-                showTextToast(context, "复制成功");
-              },
-              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            ),
-          ],
-        ),
-        onPressed: () async {},
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-      ),
-    );
-    // 取消单和正常完成的单在「已结束」里混排，压暗一档才分得出来。
-    // 用 Opacity 而不是逐个改文字/按钮颜色：卡片里还有按钮，改样式要改一圈
-    return isCancelled ? Opacity(opacity: 0.5, child: card) : card;
-  }
-
-  /**
-   * 派单按钮（呼叫骑手）
-   *
-   * 注意：点击后会向骑手下发**真实运力订单并产生真实费用**，
-   * 所以这里不直接发请求，必须先弹二次确认
-   */
-  CupertinoButton buildDispatchButton(
-    BuildContext context,
-    MealDeliveryOrder mealDeliveryOrder,
-  ) {
-    return CupertinoButton(
-      minSize: Dimensions.button60,
-      padding: EdgeInsets.only(
-        left: Dimensions.padding16,
-        right: Dimensions.padding16,
-        top: Dimensions.padding16,
-        bottom: Dimensions.padding16,
-      ),
-      borderRadius: BorderRadius.all(
-        Radius.circular(Dimensions.borderRadius12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              "派单",
-              textAlign: TextAlign.left,
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-          ),
-          SizedBox(width: Dimensions.padding8),
-          Icon(
-            size: Dimensions.iconSize32,
-            Icons.send,
           ),
         ],
       ),
-      onPressed: () async {
-        showConfirmDispatchAlertDialog(
-          context,
-          mealDeliveryOrder,
-        );
-      },
-      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
     );
+
+    // 取消单和正常完成的单在「已结束」里混排，压暗一档才分得出来。
+    return isCancelled ? Opacity(opacity: 0.55, child: card) : card;
   }
 
-  /// 空列表占位。文案按分组传（空 tab 现在很常见，一句通用的「没有订单」
-  /// 会让商家分不清是「真的没单」还是「这一组本来就没内容」）
-  Widget buildEmpty(BuildContext context, String text) {
-    return SliverToBoxAdapter(
-      child: Container(
-        alignment: Alignment.center,
-        margin: EdgeInsets.all(
-          Dimensions.margin16,
-        ),
-        child: AnimatedTextKit(
-          animatedTexts: [
-            TyperAnimatedText(
-              text,
-              textStyle: TextStyle(
-                fontSize: Dimensions.fontSize32,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-              speed: Duration(milliseconds: 100),
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ],
-          totalRepeatCount: 1,
-          displayFullTextOnTap: true,
-        ),
-      ),
+  /// 菜品区。
+  ///
+  /// 列表接口已经把 meal / dish_sku 嵌套查回来了，直接用，避免每个 item
+  /// 再单独查一次餐品（N+1）；只有 meal 关联缺失时才回退到单独查询。
+  Widget buildFoodsSection(MealDeliveryOrder mealDeliveryOrder) {
+    final Meal? meal = mealDeliveryOrder.meal;
+    if (meal != null) return buildFoods(meal);
+
+    final String? mealId = mealDeliveryOrder.mealId;
+    if (mealId == null) {
+      return const Text('菜品获取失败', style: ErgenType.caption);
+    }
+
+    return FutureBuilder<Meal?>(
+      future: logic.mealRepository.getOneById(mealId),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Text('菜品加载中…', style: ErgenType.caption);
+        }
+        final meal = snap.data;
+        if (snap.hasError || meal == null) {
+          return const Text('菜品获取失败', style: ErgenType.caption);
+        }
+        return buildFoods(meal);
+      },
     );
   }
 
@@ -597,75 +422,58 @@ class PlanStatefulWidget extends State<PlanPage>
     if (dishSkus == null || dishSkus.isEmpty) {
       return const SizedBox.shrink();
     }
-    return SizedBox(
-      width: double.infinity,
-      child: Wrap(
-        spacing: Dimensions.padding16,
-        runSpacing: Dimensions.padding16,
-        children: <Widget>[
-          for (final DishSku dishSku in dishSkus) buildDishChip(dishSku),
-        ],
+    // 老实现是「菜品名 + 一张 assets/test.jpeg 假图 + 白色 10% 遮罩」的 chip，
+    // 那张图对所有菜都一样，除了增加视觉噪音没有信息量；换成中性标签后
+    // 一单几个菜一眼能数清，也不再每个 chip 挂一层 Stack。
+    return Wrap(
+      spacing: ErgenSpacing.xs,
+      runSpacing: ErgenSpacing.xs,
+      children: <Widget>[
+        for (final DishSku dishSku in dishSkus)
+          TagPill(
+            dishSku.name,
+            backgroundColor: ErgenColors.surfaceMuted,
+            textColor: ErgenColors.inkSecondary,
+          ),
+      ],
+    );
+  }
+
+  /// 空列表占位。文案按分组传（空 tab 现在很常见，一句通用的「没有订单」
+  /// 会让商家分不清是「真的没单」还是「这一组本来就没内容」）
+  Widget buildEmpty(BuildContext context, String text) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          ErgenSpacing.page,
+          ErgenSpacing.xl,
+          ErgenSpacing.page,
+          0,
+        ),
+        child: ErgenEmptyState(
+          iconName: 'inbox',
+          title: text,
+          description: '下拉可以刷新，换个分组也许有单',
+        ),
       ),
     );
   }
 
-  /**
-   * 单个菜品 chip。
-   *
-   * 原来这里用 BlurButton（每个 chip 一个实时 BackdropFilter + IntrinsicWidth）。
-   * 滚动时每帧都要为屏幕内每个 chip 重算一次高斯模糊，一单几个菜、一屏几单
-   * 就是几十个离屏层（saveLayer），几百条单子往下滑会明显掉帧；
-   * IntrinsicWidth 还会在 layout 阶段多遍历一次子项。
-   *
-   * 现在改成「图片底 + 半透明纯色块」：视觉上几乎一样，但没有离屏层，
-   * 也不再需要 IntrinsicWidth —— Wrap 里的子项本来就按自身尺寸排。
-   * 注意别再把 BackdropFilter 塞回这里，那会让长列表重新变卡。
-   */
-  Widget buildDishChip(DishSku dishSku) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-      child: Stack(
-        children: <Widget>[
-          // 背景图
-          Positioned.fill(
-            child: Container(
-              // TODO 给dish_sku加上图片
-              decoration: BoxDecoration(
-                image: DecorationImage(
-                  image: const AssetImage('assets/test.jpeg'),
-                  fit: BoxFit.fitWidth,
-                ),
-              ),
-            ),
-          ),
-          // 代替原来的实时模糊：一层纯色半透明（白色 10%），不产生离屏层。
-          // 用 const 颜色而不是 withOpacity()，省掉每帧的 Color 分配
-          Positioned.fill(
-            child: ColoredBox(
-              color: const Color(0x1AFFFFFF),
-            ),
-          ),
-          // 文本撑起 chip 尺寸，最小高度对齐原来的 minSize: 60
-          Container(
-            constraints: const BoxConstraints(
-              minWidth: Dimensions.button60,
-              minHeight: Dimensions.button60,
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: Dimensions.padding16,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              dishSku.name,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  void _copyOrderId(MealDeliveryOrder mealDeliveryOrder) {
+    final String? id = mealDeliveryOrder.id;
+    if (id == null) return;
+    Clipboard.setData(ClipboardData(text: id));
+    ergen_toast.showTextToast('已复制配送单号');
+  }
+
+  Future<void> _callCustomer(MealDeliveryOrder mealDeliveryOrder) async {
+    final Uri tel = Uri(scheme: 'tel', path: mealDeliveryOrder.phone);
+    final bool hasCallSupport = await canLaunchUrl(tel);
+    if (!hasCallSupport) {
+      ergen_toast.showTextToast('发生异常，请手动拨打');
+      return;
+    }
+    makePhoneCall(mealDeliveryOrder.phone);
   }
 
   /**
@@ -678,80 +486,121 @@ class PlanStatefulWidget extends State<PlanPage>
     BuildContext context,
     MealDeliveryOrder mealDeliveryOrder,
   ) async {
-    showDialog<String>(
-      context: context,
-      builder: (context) => TextDialog(
-        title: "确认呼叫骑手？",
-        content: "将向骑手派发真实运力订单，并产生真实配送费用。",
-        actions: [
-          CupertinoButton(
-            minSize: Dimensions.button60,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            child: Text(
-              "确认派单",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
+    final bool confirmed = await showErgenConfirmDialog(
+      context,
+      title: '确认呼叫骑手？',
+      message: '将向骑手派发真实运力订单，并产生真实配送费用。',
+      confirmLabel: '确认派单',
+    );
+    if (!confirmed) return;
+
+    // 状态检查
+    // 列表数据可能是几分钟前拉的，用户点的时候服务端状态可能早变了
+    // 只有 awaiting_preparation / preparing 可发单；
+    // awaiting_delivery 是派单成功后的目标状态，放行它等于允许重复派单（重复扣费）
+    final status = DeliveryStatus.fromKey(mealDeliveryOrder.status);
+    if (status != DeliveryStatus.awaitingPreparation &&
+        status != DeliveryStatus.preparing) {
+      ergen_toast.showTextToast(
+        '状态错误，当前状态：${status?.localized(context)}',
+      );
+      return;
+    }
+
+    // 派单。失败时 logic 内部已经提示过了，返回 null 表示没成功
+    final DispatchResult? result = await logic.dispatchMealDeliveryOrder(
+      context,
+      mealDeliveryOrder,
+    );
+
+    if (result == null) return;
+
+    ergen_toast.showTextToast(
+      result.alreadyDispatched ? '该单已派过，本次未重复下单' : '派单成功',
+    );
+
+    // 局部更新这一项，不要整体刷新列表。
+    //
+    // 走控制器的按 id 更新，而不是像以前那样按下标直接赋值：
+    // 现在有 Realtime 订阅，这一条可能已经被推送先一步从「待制作」里移除了，
+    // 那时候按下标赋值要么越界崩溃、要么覆盖到别的单单。
+    // 按 id 找不到就什么都不做，天然幂等，也不会重复扣角标。
+    logic.toPrepareController.applyDispatched(
+      mealDeliveryOrder.id,
+      result.status,
+    );
+  }
+}
+
+/// 页头右上角的图标动作（刷新等）。
+class _HeaderIconAction extends StatelessWidget {
+  const _HeaderIconAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 24,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Center(
+            child: MaterialSymbol(
+              icon,
+              size: 22,
+              color: ErgenColors.inkTertiary,
             ),
-            onPressed: () => Navigator.pop(context, 'confirm'),
           ),
-          SizedBox(height: Dimensions.margin16),
-          CupertinoButton(
-            minSize: Dimensions.button60,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            child: Text(
-              "取消",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-            onPressed: () => Navigator.pop(context, 'cancel'),
-          ),
-        ],
+        ),
       ),
-    ).then((value) async {
-      if (value != 'confirm') return;
+    );
+  }
+}
 
-      // 状态检查
-      // 列表数据可能是几分钟前拉的，用户点的时候服务端状态可能早变了
-      // 只有 awaiting_preparation / preparing 可发单；
-      // awaiting_delivery 是派单成功后的目标状态，放行它等于允许重复派单（重复扣费）
-      final status = DeliveryStatus.fromKey(mealDeliveryOrder.status);
-      if (status != DeliveryStatus.awaitingPreparation &&
-          status != DeliveryStatus.preparing) {
-        showTextToast(
-          context,
-          "状态错误！\n"
-          "当前状态：${status?.localized(context)}",
-        );
-        return;
-      }
+/// 卡片内的小文字动作（复制等），比 48 高的按钮轻一档。
+class _CardTextAction extends StatelessWidget {
+  const _CardTextAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
-      // 派单。失败时 logic 内部已经提示过了，返回 null 表示没成功
-      final DispatchResult? result = await logic.dispatchMealDeliveryOrder(
-        context,
-        mealDeliveryOrder,
-      );
+  final String icon;
+  final String label;
+  final VoidCallback onTap;
 
-      // await 之后当前页面可能已经被销毁，用 context 前必须检查
-      if (!context.mounted) return;
-      if (result == null) return;
-
-      showTextToast(
-        context,
-        result.alreadyDispatched ? "该单已派过，本次未重复下单" : "🥳 派单成功",
-      );
-
-      // 局部更新这一项，不要整体刷新列表。
-      //
-      // 走控制器的按 id 更新，而不是像以前那样按下标直接赋值：
-      // 现在有 Realtime 订阅，这一条可能已经被推送先一步从「待制作」里移除了，
-      // 那时候按下标赋值要么越界崩溃、要么覆盖到别的单单。
-      // 按 id 找不到就什么都不做，天然幂等，也不会重复扣角标。
-      logic.toPrepareController.applyDispatched(
-        mealDeliveryOrder.id,
-        result.status,
-      );
-    });
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(ErgenRadius.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: ErgenSpacing.xs,
+          vertical: ErgenSpacing.xxs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MaterialSymbol(icon, size: 14, color: ErgenColors.inkTertiary),
+            const SizedBox(width: ErgenSpacing.xxs),
+            Text(
+              label,
+              style: ErgenType.labelSm.copyWith(color: ErgenColors.inkSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

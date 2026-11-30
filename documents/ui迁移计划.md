@@ -66,7 +66,7 @@
 |---|---|---|---|
 | D1 | 底栏/图标走 SVG 还是字体？ | **走 MaterialSymbol，不引入 `flutter_svg`（已落地）** | 零新依赖、零资源体积；DESIGN.md §3.1 本就以 Material Symbols 为图标标准。代价：`CapsuleTabBar` 的 `SvgIcon` 字段要改成 `IconData`/`String`（MaterialSymbol 连字名）。 |
 | D2 | Toast 怎么过渡？（消费端 `showTextToast(String)` 不带 context，商家端带 context 且 64 处调用） | **暂缓**，Phase 1 只把组件搬进 `lib/common/widget/ergen/toast/`，不动 `lib/common/utility/toast.dart` | 等 Phase 3 逐屏改到相关页面时再定「兼容壳 vs 全量改签名」 |
-| D3 | 深色模式与 17 色主题是否下线？ | **暂缓**，Phase 1 不碰 `main.dart` 主题与 `MyTheme` | Phase 2 切片时临时切 `AppTheme.light` 验证，并在该 PR 的复查点拍板是否彻底下线 |
+| D3 | 深色模式与 17 色主题是否下线？ | **Phase 2 拍板：深色包也走 `ErgenTheme.light`，`MyTheme` 的 17 色开关随 Phase 4 一起删** | 消费端对深色同样是「保留 `AppTheme.dark`、不做入口」。Phase 1 保留旧文件是为了让 analyze 基线不动；现在两屏已经不再读 `Theme.of` 的颜色，留着 `MyTheme` 只会让「主题变量来自 Hive」这个谎言继续存在。`main.dart` 里已加注释说明，Phase 4 删除 `app_theme.dart` / `config.dart` 时一并清掉 `theme`/`darkTheme` 的重复传参 |
 
 ---
 
@@ -174,12 +174,34 @@ token（`lib/common/theme/`）：
 
 验收：真机/模拟器对比 DESIGN.md §9.4 清单；`lib/page/main/**` 内 `fontSize32`、`BackdropFilter`、`0xCC000000` 归零。
 
+#### 落地结果（2026-11-30）
+
+这一阶段没有「临时」：`AppTheme.light` 直接成为正式主题（见 D3 拍板），壳层与两屏一起改完。
+
+| 文件 | 改了什么 |
+|---|---|
+| [lib/main.dart](lib/main.dart) | `theme`/`darkTheme` → `ErgenTheme.light`；builder 去掉状态栏高斯模糊条，改 `AnnotatedRegion<SystemUiOverlayStyle>` + `defaultSystemUiOverlayStyle`（系统栏透明，图标色跟 brightness） |
+| [lib/page/main/view.dart](lib/page/main/view.dart) | 玻璃 `TabBar` → `CapsuleTabBar`（`inventory_2` 生产计划 / `person` 我的）；`extendBody` 与 `extendBodyBehindAppBar` 都改 `false`；监听 `mainTabController` 让左右滑与推送跳转也能同步选中块；底栏 `SafeArea(minimum: 16/12/16/12)` |
+| [lib/page/main/plan/view.dart](lib/page/main/plan/view.dart) | 去掉 `AppBarScaffold`，页内 h1「生产计划」+ 右上角刷新（走 `EasyRefreshController.callRefresh`）；自建 [PlanGroupTabBar](lib/page/main/plan/widgets/plan_group_tab_bar.dart)；订单卡 `ContainerCard` + `ErgenButton`；菜品 chip 去假图改中性 `TagPill`；空态换 `ErgenEmptyState`；确认弹窗换 `showErgenConfirmDialog`；toast 换 `ergen/toast/toast_utils`（无 context） |
+| [lib/page/main/my/view.dart](lib/page/main/my/view.dart) | 三段大纲 → `SectionTitle` + 分区白卡，行 52 高 + 1px `borderSoft` 分隔 + `chevron_right` 16；未登录时只留「立即登录」 |
+
+几个刻意的取舍：
+
+- **底栏不吃内容**：`extendBody: false`，胶囊浮在 canvas 上但 Scaffold 为它让出高度。列表最后一项不会被挡，也就不需要在每个列表底部补 80+安全区。
+- **分组条重新发明**：ERGEN 没有「4 段可滚动顶栏」，Material `TabBar` 的 indicator 在浅底上几乎看不见，所以用白胶囊 + ink 实心选中块；只给「待制作」写单数，避免「在途 0 / 已结束 0」这种噪音。
+- **刷新入口补位**：原来刷新靠下拉（顶栏也是滚动的），页头独立之后在标题右侧补了一个 40×40 的刷新动作，复用同一条 `onRefresh` 回调。
+- **假图 chip 删掉**：`assets/test.jpeg` 对每个菜都一样，纯视觉噪音；改成 `surfaceMuted` 底的中性胶囊，一单几个菜一眼数得清。
+- **`MyPhoenixHeader/Footer` 暂时留着**：它读 `colorScheme.primary`（现在是 `brandInk` 深绿），下拉时会出现一块深绿。换成 `ClassicHeader/Footer` 归 Phase 3，因为它牵动四个分组的 EasyRefresh 配置。
+
+验证：`fvm flutter analyze` **79 issues（0 error / 8 warning / 71 info）**，比 Phase 1 基线的 93 少了 14 条 `withOpacity` 弃用；`fvm flutter test` **26 passed**；`lib/page/main/**` 内 `fontSize32`、`BackdropFilter`、`0xCC000000`、`CupertinoButton` 全部归零。
+
+
 ### Phase 3 · 逐屏重排（约 4–5 天）
 
 | 优先级 | 页面 | 关键动作 |
 |---|---|---|
-| P0 | `lib/page/main/plan/view.dart` | 4 个分组 tab 自建 `PlanGroupTabBar`（canvas 底 + 白胶囊 + 选中 ink 块；ERGEN 无 4 段可滚动顶栏组件）；订单卡 r20 白卡；菜品 chip 从 `assets/test.jpeg` + 10% 白遮罩改为 32px 圆角缩略图 + 14/22 文本；空态从 `TyperAnimatedText` 换 `ErgenEmptyState`；`EasyRefresh` 保留（换 `ClassicHeader/Footer` 可选） |
-| P0 | `lib/page/main/my/view.dart` | 三段 → `SectionTitle`（14/500 `inkTertiary`）；行改 52 高列表行 + 1px `borderSoft` 分隔 + `chevron_right` 16；卡片 r20 |
+| P0 | `lib/page/main/plan/view.dart` | ✅ Phase 2 已完成：`PlanGroupTabBar`（白胶囊 + ink 选中块）、订单卡 r20、菜品 chip 改中性 `TagPill`、`ErgenEmptyState`、`showErgenConfirmDialog`、toast 换无 context 版；**待收**：`MyPhoenixHeader/Footer` → `ClassicHeader/Footer` |
+| P0 | `lib/page/main/my/view.dart` | ✅ Phase 2 已完成：`SectionTitle` + 52 高列表行 + 1px `borderSoft` 分隔 + `chevron_right` 16 + 分区白卡 |
 | P1 | `lib/page/merchant/view.dart`、`lib/page/merchant/transaction/view.dart`、`lib/page/merchant/withdrawal_account/**`（列表/新增/编辑） | 表单与详情：`BorderlessField`（52/r12）、底部操作栏 84、主按钮 `ErgenButton`；金额数字用 `ErgenType.number*` + `tabular-nums` |
 | P1 | `lib/page/login_with_password/view.dart`、`lib/page/login_with_sms_verification_code/view.dart` | 表单族统一：品牌区 + 52 输入 + 48 主按钮 + Ghost 次要动作 |
 | P2 | `lib/page/change_password/view.dart`、`lib/page/change_phone_number/view.dart`、`lib/page/account_information/view.dart` | 复用登录页表单骨架 |
@@ -242,3 +264,4 @@ token（`lib/common/theme/`）：
 |---|---|---|
 | 2026-11-30 | Phase 0 | 分支 `feat/ergen-ui-migration` 建立；字体与 `fonts:` 段落地；确认 fvm 3.27.4；D1 定为 MaterialSymbol |
 | 2026-11-30 | Phase 1 | 7 个 token 文件 + 20 个组件落地；`ErgenTheme` 改名避撞；`capsule_tab_bar` / `ergen_loading_indicator` 按 D1 去掉 SVG；新增冒烟测试 4 例；analyze 与基线持平 |
+| 2026-11-30 | Phase 2 | 壳层 + 两屏样板间：`ErgenTheme.light` 转正、状态栏玻璃条换 `SystemUiOverlayStyle`、底栏换 `CapsuleTabBar`、plan 页自建 `PlanGroupTabBar` 与卡片版式、my 页改分区卡片；D3 拍板（深色走亮色主题）；analyze 0 error、79 issues，test 26 passed |
