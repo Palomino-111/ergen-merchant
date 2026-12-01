@@ -1,12 +1,17 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import '../../common/dimensions.dart';
-import '../../common/widget/app_bar_scaffold.dart';
-import '../../common/widget/bottom_bar_scaffold.dart';
-import '../../common/widget/page_scaffold.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
+import 'package:zheergen_merchant_end/common/theme/app_typography.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_bottom_bar.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_button.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_text_field.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/material_symbol.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
 import 'logic.dart';
 
+/// 修改密码：一个输入框 + 规则提示，底部一颗主按钮。
 class ChangePasswordPage extends StatelessWidget {
   ChangePasswordPage({Key? key}) : super(key: key);
 
@@ -19,145 +24,55 @@ class ChangePasswordPage extends StatelessWidget {
       assignId: true,
       builder: (logic) {
         return PageScaffold(
-          appBar: AppBarScaffold(
-            titleString: "修改密码",
-          ),
-          body: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(
-                    left: Dimensions.margin16,
-                    // 状态栏占位 + AppBar占位
-                    top: MediaQuery.of(context).padding.top +
-                        AppBarScaffold.appBarHeight -
-                        Dimensions.margin16,
-                    right: Dimensions.margin16,
-                    bottom: Dimensions.margin16 * 2 +
-                        Dimensions.button60 +
-                        Dimensions.margin16 * 2,
-                  ),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: Container(
-                    child: Column(
-                      children: [
-                        // 新密码
-                        buildPasswordTitle(),
-                        buildPassword(context),
-                        buildPasswordHint(),
-                      ],
+          backgroundColor: ErgenColors.canvas,
+          extendBody: false,
+          extendBodyBehindAppBar: false,
+          appBar: const AppBarScaffold(titleString: '修改密码'),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              ErgenSpacing.page,
+              ErgenSpacing.md,
+              ErgenSpacing.page,
+              ErgenSpacing.xl,
+            ),
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Obx(
+                  () => ErgenTextField(
+                    label: '新的密码',
+                    hintText: '请输入新的密码',
+                    obscureText: state.obscurePassword.value,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (String value) => logic.onPasswordChanged(value),
+                    suffix: IconButton(
+                      onPressed: logic.invertObscurePassword,
+                      icon: MaterialSymbol(
+                        state.obscurePassword.value ? 'visibility_off' : 'visibility',
+                        size: 20,
+                        color: ErgenColors.inkTertiary,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: ErgenSpacing.xs),
+                Text(
+                  '请设置 8-32 位包含数字、字母的密码',
+                  style: ErgenType.caption.copyWith(color: ErgenColors.inkTertiary),
+                ),
+              ],
+            ),
           ),
-          bottomNavigationBar: buildBottomBar(context),
+          bottomNavigationBar: ErgenBottomBar(
+            child: ErgenButton(
+              label: '修改密码',
+              expand: true,
+              onPressed: () => logic.changePassword(context),
+            ),
+          ),
         );
       },
-    );
-  }
-
-  Widget buildPasswordTitle() {
-    return Container(
-      margin: EdgeInsets.only(top: Dimensions.margin16),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        "新的密码",
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-      ),
-    );
-  }
-
-  Widget buildPassword(BuildContext context) {
-    return Container(
-      margin: EdgeInsets.only(top: Dimensions.margin16),
-      height: Dimensions.button60,
-      child: Obx(
-        () => Row(
-          children: [
-            Expanded(
-              child: Container(
-                height: Dimensions.button60,
-                decoration: BoxDecoration(
-                  color:
-                      Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                  borderRadius:
-                      BorderRadius.circular(Dimensions.borderRadius12),
-                ),
-                alignment: Alignment.centerLeft,
-                child: TextField(
-                  keyboardType: TextInputType.visiblePassword,
-                  obscureText: state.obscurePassword.value,
-                  decoration: InputDecoration(
-                    border: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    hintText: "请输入新的密码",
-                    contentPadding: EdgeInsets.all(Dimensions.padding16),
-                  ),
-                  style: TextStyle(
-                    fontSize: Dimensions.fontSize24,
-                  ),
-                  onChanged: (s) => logic.onPasswordChanged(s),
-                ),
-              ),
-            ),
-            SizedBox(width: Dimensions.margin16),
-            Container(
-              height: Dimensions.button60,
-              width: Dimensions.button60,
-              child: CupertinoButton(
-                padding: EdgeInsets.symmetric(horizontal: Dimensions.padding16),
-                onPressed: () async {
-                  logic.invertObscurePassword();
-                },
-                color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                child: Icon(
-                  size: Dimensions.iconSize32,
-                  state.obscurePassword.value
-                      ? Icons.visibility
-                      : Icons.visibility_off,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget buildPasswordHint() {
-    return Container(
-      width: double.infinity,
-      margin: EdgeInsets.only(top: Dimensions.margin16),
-      child: Text(
-        "请设置 8-32 位包含数字、字母的密码",
-        style: TextStyle(
-          fontSize: Dimensions.fontSize24,
-          color: Colors.grey,
-        ),
-      ),
-    );
-  }
-
-  Widget buildBottomBar(BuildContext context) {
-    return BottomBarScaffold(
-      child: CupertinoButton(
-        minSize: Dimensions.button60,
-        child: Text(
-          "修改密码",
-          style: TextStyle(
-            fontSize: Dimensions.fontSize32,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        onPressed: () async {
-          logic.changePassword(context);
-        },
-        // color: Theme.of(context).colorScheme.secondary.withOpacity(0.7),
-      ),
     );
   }
 }

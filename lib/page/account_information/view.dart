@@ -1,17 +1,19 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:zheergen_merchant_end/common/utility/toast.dart';
+import 'package:zheergen_merchant_end/common/getx/controller/account_controller.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_confirm_dialog.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_list_row.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/toast/toast_utils.dart' as ergen_toast;
+import 'package:zheergen_merchant_end/page/change_password/view.dart';
+import 'package:zheergen_merchant_end/page/change_phone_number/view.dart';
 import 'package:zheergen_merchant_end/page/main/view.dart';
-import '../../common/dimensions.dart';
-import '../../common/getx/controller/account_controller.dart';
-import '../../common/widget/app_bar_scaffold.dart';
-import '../../common/widget/dialog/text_dialog.dart';
-import '../../common/widget/page_scaffold.dart';
-import '../change_password/view.dart';
-import '../change_phone_number/view.dart';
 import 'logic.dart';
 
+/// 账号：手机号（可换绑）、修改密码、退出登录。
 class AccountInformationPage extends StatelessWidget {
   AccountInformationPage({Key? key}) : super(key: key);
 
@@ -25,240 +27,69 @@ class AccountInformationPage extends StatelessWidget {
       assignId: true,
       builder: (logic) {
         return PageScaffold(
-          appBar: AppBarScaffold(
-            titleString: "账号",
-          ),
-          body: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(
-                    left: Dimensions.margin16,
-                    // 状态栏占位 + AppBar占位
-                    top: MediaQuery.of(context).padding.top +
-                        AppBarScaffold.appBarHeight -
-                        Dimensions.margin16,
-                    right: Dimensions.margin16,
-                    bottom: Dimensions.margin16 * 2 +
-                        Dimensions.button60 +
-                        Dimensions.margin16 * 2,
-                  ),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: Column(
-                    children: [
-                      // 账号信息
-                      buildAccountInformation(context),
-                    ],
-                  ),
+          backgroundColor: ErgenColors.canvas,
+          extendBody: false,
+          extendBodyBehindAppBar: false,
+          appBar: const AppBarScaffold(titleString: '账号'),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: ErgenSpacing.xxl),
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const ErgenSectionTitle('折耳根账号'),
+                ErgenListCard(
+                  rows: [
+                    Obx(
+                      () => ErgenListRow(
+                        icon: 'smartphone',
+                        label: '手机号码',
+                        value: '${user.value?.phone ?? '—'}',
+                        onTap: () async {
+                          await Get.to(ChangePhoneNumberPage());
+                        },
+                      ),
+                    ),
+                    ErgenListRow(
+                      icon: 'lock',
+                      label: '修改密码',
+                      onTap: () async {
+                        await Get.to(ChangePasswordPage());
+                      },
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const ErgenSectionTitle('操作'),
+                ErgenListCard(
+                  rows: [
+                    ErgenListRow(
+                      icon: 'logout',
+                      label: '退出登录',
+                      showChevron: false,
+                      onTap: () => showLogoutAlertDialog(context),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget buildAccountInformation(BuildContext context) {
-    return Container(
-      child: Column(
-        children: [
-          Container(
-            margin: EdgeInsets.only(top: Dimensions.margin16),
-            alignment: Alignment.centerLeft,
-            child: Text(
-              "折耳根账号",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-            child: Container(
-              child: Column(
-                children: [
-                  // 手机号
-                  buildPhoneNumber(context),
-                  // 修改密码
-                  buildChangePassword(context),
-                  // 退出登录
-                  buildLogout(context),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget buildPhoneNumber(BuildContext context) {
-    return Container(
-      height: Dimensions.button60,
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      child: CupertinoButton(
-        padding: EdgeInsets.only(
-          left: Dimensions.padding16,
-          right: Dimensions.padding16,
-        ),
-        borderRadius: BorderRadius.all(
-          Radius.circular(Dimensions.borderRadius12),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                "手机号码",
-                textAlign: TextAlign.left,
-                style: TextStyle(
-                  fontSize: Dimensions.fontSize24,
-                ),
-              ),
-            ),
-            Obx(
-              () => Text(
-                "${user.value?.phone}",
-                style: TextStyle(
-                  fontSize: Dimensions.fontSize24,
-                ),
-              ),
-            ),
-            SizedBox(width: Dimensions.padding8),
-            Icon(
-              size: Dimensions.iconSize32,
-              Icons.arrow_forward,
-            ),
-          ],
-        ),
-        onPressed: () async {
-          Get.to(ChangePhoneNumberPage());
-        },
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-      ),
-    );
-  }
-
-  Widget buildChangePassword(BuildContext context) {
-    return Container(
-      height: Dimensions.button60,
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      child: CupertinoButton(
-        padding: EdgeInsets.only(
-          left: Dimensions.padding16,
-          right: Dimensions.padding16,
-        ),
-        borderRadius: BorderRadius.all(
-          Radius.circular(Dimensions.borderRadius12),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                "修改密码",
-                textAlign: TextAlign.left,
-                style: TextStyle(
-                  fontSize: Dimensions.fontSize24,
-                ),
-              ),
-            ),
-            SizedBox(width: Dimensions.padding8),
-            Icon(
-              size: Dimensions.iconSize32,
-              Icons.arrow_forward,
-            ),
-          ],
-        ),
-        onPressed: () async {
-          Get.to(ChangePasswordPage());
-        },
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-      ),
-    );
-  }
-
-  Widget buildLogout(BuildContext context) {
-    return Container(
-      height: Dimensions.button60,
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      child: CupertinoButton(
-        padding: EdgeInsets.only(
-          left: Dimensions.padding16,
-          right: Dimensions.padding16,
-        ),
-        borderRadius: BorderRadius.all(
-          Radius.circular(Dimensions.borderRadius12),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                "退出登录",
-                textAlign: TextAlign.left,
-                style: TextStyle(
-                  fontSize: Dimensions.fontSize24,
-                ),
-              ),
-            ),
-            SizedBox(width: Dimensions.padding8),
-            Icon(
-              size: Dimensions.iconSize32,
-              Icons.logout,
-            ),
-          ],
-        ),
-        onPressed: () async {
-          showLogoutAlertDialog(context);
-        },
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-      ),
-    );
-  }
-
   Future<void> showLogoutAlertDialog(BuildContext context) async {
-    showDialog<String>(
-      context: context,
-      builder: (context) => TextDialog(
-        title: "确认退出登录？",
-        actions: [
-          CupertinoButton(
-            minSize: Dimensions.button60,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            child: Text(
-              "确认",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-            onPressed: () => Navigator.pop(context, 'confirm'),
-          ),
-          SizedBox(height: Dimensions.margin16),
-          CupertinoButton(
-            minSize: Dimensions.button60,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            child: Text(
-              "取消",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-            onPressed: () => Navigator.pop(context, 'cancel'),
-          ),
-        ],
-      ),
-    ).then((value) async {
-      if (value == 'confirm') {
-        showPleaseWaitLoading(context);
-        await AccountController.to.logout();
-        closeAllLoading();
-        Get.offAll(MainPage());
-      }
-    });
+    final confirmed = await showErgenConfirmDialog(
+      context,
+      title: '确认退出登录？',
+      message: '退出后需要重新输入手机号登录。',
+      confirmLabel: '退出登录',
+      destructive: true,
+    );
+    if (!confirmed) return;
+    ergen_toast.showPleaseWaitLoading();
+    await AccountController.to.logout();
+    ergen_toast.closeAllLoading();
+    Get.offAll(MainPage());
   }
 }

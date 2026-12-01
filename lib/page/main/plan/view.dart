@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:zheergen_merchant_end/common/easy_refresh/my_phoenix_footer.dart';
-import 'package:zheergen_merchant_end/common/easy_refresh/my_phoenix_header.dart';
+import 'package:zheergen_merchant_end/common/easy_refresh/ergen_refresh.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/meal_delivery_order_controller/meal_delivery_order_list_controller.dart';
 import 'package:zheergen_merchant_end/common/models/delivery_status.dart';
 import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
@@ -212,22 +211,8 @@ class PlanStatefulWidget extends State<PlanPage>
         return IndicatorResult.fail;
       },
       controller: easyRefreshController,
-      header: MyPhoenixHeader(
-        context,
-        position: IndicatorPosition.locator,
-        margin: const EdgeInsets.only(
-          left: ErgenSpacing.page,
-          right: ErgenSpacing.page,
-        ),
-      ),
-      footer: MyPhoenixFooter(
-        context,
-        position: IndicatorPosition.locator,
-        margin: const EdgeInsets.only(
-          left: ErgenSpacing.page,
-          right: ErgenSpacing.page,
-        ),
-      ),
+      header: ErgenRefresh.header(position: IndicatorPosition.locator),
+      footer: ErgenRefresh.footer(position: IndicatorPosition.locator),
       child: CustomScrollView(
         slivers: [
           // 页头是静态的（在 Column 里），列表从第一条数据直接开始，不需要

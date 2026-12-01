@@ -202,11 +202,45 @@ token（`lib/common/theme/`）：
 |---|---|---|
 | P0 | `lib/page/main/plan/view.dart` | ✅ Phase 2 已完成：`PlanGroupTabBar`（白胶囊 + ink 选中块）、订单卡 r20、菜品 chip 改中性 `TagPill`、`ErgenEmptyState`、`showErgenConfirmDialog`、toast 换无 context 版；**待收**：`MyPhoenixHeader/Footer` → `ClassicHeader/Footer` |
 | P0 | `lib/page/main/my/view.dart` | ✅ Phase 2 已完成：`SectionTitle` + 52 高列表行 + 1px `borderSoft` 分隔 + `chevron_right` 16 + 分区白卡 |
-| P1 | `lib/page/merchant/view.dart`、`lib/page/merchant/transaction/view.dart`、`lib/page/merchant/withdrawal_account/**`（列表/新增/编辑） | 表单与详情：`BorderlessField`（52/r12）、底部操作栏 84、主按钮 `ErgenButton`；金额数字用 `ErgenType.number*` + `tabular-nums` |
-| P1 | `lib/page/login_with_password/view.dart`、`lib/page/login_with_sms_verification_code/view.dart` | 表单族统一：品牌区 + 52 输入 + 48 主按钮 + Ghost 次要动作 |
-| P2 | `lib/page/change_password/view.dart`、`lib/page/change_phone_number/view.dart`、`lib/page/account_information/view.dart` | 复用登录页表单骨架 |
-| P2 | `lib/page/about_zheergen/view.dart`、`lib/page/sign_agreement/view.dart`、`lib/page/web_view/view.dart` | `AppBarScaffold`（56）+ 列表行；协议正文 14/22 `inkSecondary` |
-| — | `lib/page/main/order/view.dart` | 已全量注释，直接删除 |
+| P1 | `lib/page/merchant/view.dart`、`lib/page/merchant/transaction/view.dart`、`lib/page/merchant/withdrawal_account/**`（列表/新增/编辑） | ✅ 已完成：店铺页分区卡片 + 资金三项并排；流水单条卡片（金额 `numberSmall`、收入 `success`）；提现账号列表/表单统一 `ErgenTextField` + `ErgenBottomBar`，删除走 `showErgenConfirmDialog` |
+| P1 | `lib/page/login_with_password/view.dart`、`lib/page/login_with_sms_verification_code/view.dart` | ✅ 已完成：`ErgenTextField` 表单 + `ErgenAgreementRow`（20 方框图标替换缩放的 `Checkbox`）+ 48 主按钮 + Ghost「密码登录」 |
+| P2 | `lib/page/change_password/view.dart`、`lib/page/change_phone_number/view.dart`、`lib/page/account_information/view.dart` | ✅ 已完成：复用登录页表单骨架；账号页改 52 高列表行 + `ErgenConfirmDialog` 退出登录 |
+| P2 | `lib/page/about_zheergen/view.dart`、`lib/page/sign_agreement/view.dart`、`lib/page/web_view/view.dart` | ✅ 已完成：品牌区 + 列表行；协议正文改白卡 14/22 `inkSecondary`，链接 `brandInk` |
+| — | `lib/page/main/order/view.dart` | ✅ 已删除（整页占位「订单」，全库无引用） |
+
+#### 落地结果（2026-12-01）
+
+| 文件 | 改动 |
+|---|---|
+| `lib/common/easy_refresh/ergen_refresh.dart`（新增） | `ErgenRefresh.header/footer` 包 `ClassicHeader/Footer`：透明底、`labelSm`、18 图标、`triggerOffset = 56` |
+| `lib/common/easy_refresh/utility.dart` | `initEasyRefresh` 改挂 `ErgenRefresh`，`MyPhoenixHeader/Footer` 不再被引用 |
+| `lib/common/widget/ergen/ergen_list_row.dart`（新增） | `ErgenListRow`（52 高行）/ `ErgenListCard`（分组白卡 + 1px 分隔）/ `ErgenSectionTitle` / `ErgenInfoBlock` |
+| `lib/common/widget/ergen/ergen_bottom_bar.dart`（新增） | 白底 + 1px 顶边 + 安全区 12，替代玻璃拟态 `BottomBarScaffold` |
+| `lib/common/widget/ergen/ergen_text_field.dart`（新增） | 52 高 r12 输入框，聚焦 1.5 `focusRing`，支持 label / suffix / 格式化器 |
+| `lib/common/widget/ergen/ergen_agreement_row.dart`（新增） | 登录页协议行：`check_box` 图标 + 可点协议名（WebView） |
+| `lib/page/merchant/withdrawal_account/widgets/default_account_switch.dart`（新增） | 默认提现账号开关卡（`Switch` 用 3.27 的 `activeColor`） |
+| `lib/page/main/my/view.dart` | 私有 `_SectionLabel/_SettingsCard/_SettingsRow` 换成新增的列表组件，339 → 约 130 行 |
+| `lib/page/merchant/view.dart` | 583 → 约 260 行：店铺信息 / 资金管理 / 资金信息三段；地址与经纬度合并成 `ErgenInfoBlock`；三个金额并排 |
+| `lib/page/merchant/transaction/view.dart` | 267 → 约 260 行：单条流水卡（左类型+时间、右金额+余额），金额整数不带 `.00` |
+| `lib/page/merchant/withdrawal_account/**` | 列表 163 → 约 200 行、新增 271 → 约 90 行、编辑 362 → 约 130 行 |
+| `lib/page/login_with_password/view.dart` | 345 → 约 115 行 |
+| `lib/page/login_with_sms_verification_code/view.dart` | 404 → 约 115 行 |
+| `lib/page/change_password/view.dart` | 163 → 约 80 行 |
+| `lib/page/change_phone_number/view.dart` | 262 → 约 105 行 |
+| `lib/page/account_information/view.dart` | 264 → 约 100 行 |
+| `lib/page/about_zheergen/view.dart` | 507 → 约 210 行 |
+| `lib/page/sign_agreement/view.dart` | 219 → 约 165 行 |
+| `lib/page/web_view/view.dart` | 47 → 33 行（去掉 92 的顶栏占位） |
+| `lib/page/main/order/` | 整个目录删除 |
+
+四类刻意取舍：
+
+1. **刷新指示器不再有品牌色底**：`PhoenixIndicator` 的 `skyColor` 读 `colorScheme.primary`，切到 ERGEN 后 primary 是 `brandInk`（深绿），下拉会闪一块深绿。`ErgenRefresh` 直接用 `ClassicHeader/Footer` 的透明底 + 灰字，代价是没有动效，收益是与浅色页面不打架。
+2. **表单不再用「懒人 self-service」写法**：新增提现账号的 state 只有 `bankNameController`，账号/户主是普通 String，所以这一页用 `onChanged` 回写；编辑页三个字段都有 controller，就继续用 controller。两页不强行抽同一个表单组件，因为状态接线方式不同，抽出来反而多一层 `initialValue` 适配。
+3. **关于页的联系方式不做「复制按钮」**：原版每行右侧一个「复制 + 图标」的独立按钮，行高被撑到 60 以上。现在整行可点即复制，右侧只留 `content_copy` 16 图标，复制后 toast 提示「已复制客服 QQ」这类带对象名的文案。
+4. **协议页继续保留「不同意」按钮**：消费端协议页是强制同意（只有一颗按钮），商家端是应用商店合规要求，必须给拒绝并退出应用的路径，所以留两颗按钮（secondary 不同意 / primary 同意）。
+
+验证：`fvm flutter analyze --no-pub` **28 issues（0 error / 8 warning / 20 info）**，比 Phase 2 的 79 少 51 条（`withOpacity` 只剩旧 `toast.dart` / `text_dialog.dart` / `blur_button.dart` / `bottom_bar_scaffold.dart` 这几个待删文件，以及 `config.dart`）；`fvm flutter test` **27 passed**；`fontSize32` / `BackdropFilter` / `Color(0xCC000000)` / `CupertinoButton` 在 `lib/page/**` 内归零。遗留 warning 全是既有代码（`meal_cache_ds.dart` 未用 import、三个 logic 未用 import、`analysis_options.yaml` 的 `flutter_lints` 未装、tpns 第三方）。
 
 ### Phase 4 · 收尾（约 1 天）
 
@@ -264,4 +298,5 @@ token（`lib/common/theme/`）：
 |---|---|---|
 | 2026-11-30 | Phase 0 | 分支 `feat/ergen-ui-migration` 建立；字体与 `fonts:` 段落地；确认 fvm 3.27.4；D1 定为 MaterialSymbol |
 | 2026-11-30 | Phase 1 | 7 个 token 文件 + 20 个组件落地；`ErgenTheme` 改名避撞；`capsule_tab_bar` / `ergen_loading_indicator` 按 D1 去掉 SVG；新增冒烟测试 4 例；analyze 与基线持平 |
-| 2026-11-30 | Phase 2 | 壳层 + 两屏样板间：`ErgenTheme.light` 转正、状态栏玻璃条换 `SystemUiOverlayStyle`、底栏换 `CapsuleTabBar`、plan 页自建 `PlanGroupTabBar` 与卡片版式、my 页改分区卡片；D3 拍板（深色走亮色主题）；analyze 0 error、79 issues，test 26 passed |
+| 2026-11-30 | Phase 2 | 壳层 + 两屏样板间：`ErgenTheme.light` 转正、状态栏玻璃条换 `SystemUiOverlayStyle`、底栏换 `CapsuleTabBar`、plan 页自建 `PlanGroupTabBar` 与卡片版式、my 页改分区卡片；D3 拍板（深色走亮色主题）；analyze 0 error、79 issues，test 27 passed |
+| 2026-12-01 | Phase 3 | 剩余 11 屏逐屏重排：刷新控件换 `ErgenRefresh`（透明底 `ClassicHeader/Footer`）、新增 6 个复用组件（列表行/底部操作栏/输入框/协议行/默认账号开关/刷新）、删除 `lib/page/main/order/`；analyze 0 error、28 issues，test 27 passed |

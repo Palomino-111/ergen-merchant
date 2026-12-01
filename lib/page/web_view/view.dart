@@ -1,11 +1,12 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import '../../common/widget/page_scaffold.dart';
-import '../../common/widget/app_bar_scaffold.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
 import 'logic.dart';
 
+/// 通用内嵌网页：协议、意见反馈表单、官网都走这里。
 class WebViewPage extends StatelessWidget {
   WebViewPage({Key? key}) : super(key: key);
 
@@ -21,25 +22,12 @@ class WebViewPage extends StatelessWidget {
     return GetBuilder<WebViewLogic>(
       assignId: true,
       builder: (logic) {
-        // TODO 通用导航栏实现
         return PageScaffold(
-          appBar: AppBarScaffold(
-            titleString: title,
-          ),
-          body: Container(
-            padding: EdgeInsets.only(
-              // left: Dimensions.margin16,
-
-              // 状态栏占位 + AppBar占位
-              top: MediaQuery.of(context).padding.top +
-                  AppBarScaffold.appBarHeight /*- Dimensions.margin16*/,
-              // right: Dimensions.margin16,
-              // bottom: Dimensions.margin16 * 2 +
-              //     Dimensions.button60 +
-              //     Dimensions.margin16 * 2,
-            ),
-            child: WebViewWidget(controller: state.webViewController!),
-          ),
+          backgroundColor: ErgenColors.canvas,
+          extendBody: false,
+          extendBodyBehindAppBar: false,
+          appBar: AppBarScaffold(titleString: title),
+          body: WebViewWidget(controller: state.webViewController!),
         );
       },
     );

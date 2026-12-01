@@ -1,14 +1,22 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/merchant_controller.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
+import 'package:zheergen_merchant_end/common/theme/app_typography.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/container_card.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_list_row.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
 import 'package:zheergen_merchant_end/page/merchant/transaction/view.dart';
 import 'package:zheergen_merchant_end/page/merchant/withdrawal_account/view.dart';
-import '../../common/dimensions.dart';
-import '../../common/widget/app_bar_scaffold.dart';
-import '../../common/widget/page_scaffold.dart';
 import 'logic.dart';
 
+/// 店铺：商家查看自己是谁、钱在哪。
+///
+/// ERGEN 化之后从「一列 32px 大的 CupertinoButton」变成三段详情：
+/// 店铺信息（只读字段）/ 资金管理（可点的两个入口）/ 资金信息（三个数字）。
+/// 只读字段不带箭头 —— 现在还不能改，画箭头是骗点击。
 class MerchantPage extends StatelessWidget {
   MerchantPage({Key? key}) : super(key: key);
 
@@ -23,559 +31,171 @@ class MerchantPage extends StatelessWidget {
       assignId: true,
       builder: (logic) {
         return PageScaffold(
-          appBar: AppBarScaffold(
-            titleString: "店铺",
-          ),
-          body: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(
-                    left: Dimensions.margin16,
-                    // 状态栏占位 + AppBar占位
-                    top: MediaQuery.of(context).padding.top +
-                        AppBarScaffold.appBarHeight -
-                        Dimensions.margin16,
-                    right: Dimensions.margin16,
-                    bottom: Dimensions.margin16 * 2 +
-                        Dimensions.button60 +
-                        Dimensions.margin16 * 2,
+          backgroundColor: ErgenColors.canvas,
+          extendBody: false,
+          extendBodyBehindAppBar: false,
+          appBar: const AppBarScaffold(titleString: '店铺'),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: ErgenSpacing.xxl),
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const ErgenSectionTitle('店铺信息'),
+                ErgenListCard(
+                  margin: const EdgeInsets.fromLTRB(
+                    ErgenSpacing.page,
+                    ErgenSpacing.sm,
+                    ErgenSpacing.page,
+                    0,
                   ),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: Column(
-                    children: [
-                      // 店铺信息
-                      buildMerchantInformation(context),
-                      // 资金管理
-                      buildFundManagement(context),
-                    ],
-                  ),
+                  rows: [
+                    ErgenListRow(
+                      icon: 'storefront',
+                      label: '店铺名称',
+                      value: _orDash(merchant.value?.name),
+                      showChevron: false,
+                    ),
+                    ErgenListRow(
+                      icon: 'tag',
+                      label: '店铺 ID',
+                      value: _orDash(merchant.value?.id),
+                      showChevron: false,
+                    ),
+                    ErgenListRow(
+                      icon: 'call',
+                      label: '联系电话',
+                      value: _orDash(merchant.value?.phone),
+                      showChevron: false,
+                    ),
+                    _buildAddress(),
+                  ],
                 ),
-              ),
-            ],
+                const ErgenSectionTitle('资金管理'),
+                ErgenListCard(
+                  margin: const EdgeInsets.fromLTRB(
+                    ErgenSpacing.page,
+                    ErgenSpacing.sm,
+                    ErgenSpacing.page,
+                    0,
+                  ),
+                  rows: [
+                    ErgenListRow(
+                      icon: 'account_balance_wallet',
+                      label: '提现账号',
+                      onTap: () => Get.to(WithdrawalAccountPage()),
+                    ),
+                    ErgenListRow(
+                      icon: 'receipt_long',
+                      label: '账户流水',
+                      onTap: () => Get.to(TransactionPage()),
+                    ),
+                  ],
+                ),
+                const ErgenSectionTitle('资金信息'),
+                _buildFunds(),
+              ],
+            ),
           ),
         );
       },
     );
   }
 
-  Widget buildMerchantInformation(BuildContext context) {
-    return Container(
-      child: Column(
-        children: [
-          Container(
-            margin: EdgeInsets.only(top: Dimensions.margin16),
-            alignment: Alignment.centerLeft,
-            child: Text(
-              "店铺信息",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
+  /// 地址是唯一需要换行的字段，用「标签 + 多行值」块，而不是硬塞进 52 的行里。
+  Widget _buildAddress() {
+    final province = merchant.value?.province ?? '';
+    final city = merchant.value?.city ?? '';
+    final district = merchant.value?.district ?? '';
+    final detail = merchant.value?.detailedAddress ?? '';
+    final address = '$province$city$district$detail';
+
+    final longitude = merchant.value?.longitude;
+    final latitude = merchant.value?.latitude;
+    final coordinate = (longitude == null || latitude == null)
+        ? ''
+        : '经纬度 $longitude，$latitude';
+
+    return ErgenInfoBlock(
+      label: '店铺地址',
+      value: address.isEmpty
+          ? (coordinate.isEmpty ? '未填写' : coordinate)
+          : (coordinate.isEmpty ? address : '$address\n$coordinate'),
+    );
+  }
+
+  /// 三个数字并排：可提现 / 冻结 / 待结算。
+  ///
+  /// 用 `numberSmall`（18/24 600，等宽数字）而不是大号金额字 —— 商家关心的是
+  /// 三个数能一眼横向比较，不是单个数有多大。
+  Widget _buildFunds() {
+    return Obx(
+      () => ContainerCard(
+        margin: const EdgeInsets.fromLTRB(
+          ErgenSpacing.page,
+          ErgenSpacing.sm,
+          ErgenSpacing.page,
+          0,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: ErgenSpacing.md,
+          vertical: ErgenSpacing.md,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _FundStat(
+                label: '可提现',
+                value: _orDash(funds.value?.availableFunds),
+                emphasized: true,
               ),
             ),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-            child: Container(
-              child: Column(
-                children: [
-                  // TODO 测试版本只展示，先跑起来后慢慢迭代，增加修改等功能
-                  // 名称
-                  buildName(context),
-                  // id
-                  buildId(context),
-                  // TODO 测试版本只展示，先跑起来后慢慢迭代，增加修改等功能
-                  // 联系方式
-                  buildPhoneNumber(context),
-                  // TODO 测试版本只展示，先跑起来后慢慢迭代，增加修改等功能
-                  // 地址
-                  buildAddress(context),
-                  // TODO 测试版本先不需要，后续版本再慢慢加上
-                  // 营业状态
-                  // buildBusinessStatus(context),
-                ],
+            Expanded(
+              child: _FundStat(
+                label: '冻结',
+                value: _orDash(funds.value?.frozenFunds),
               ),
             ),
-          ),
-        ],
+            Expanded(
+              child: _FundStat(label: '待结算', value: _orDash(funds.value?.pendingFunds)),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget buildFundManagement(BuildContext context) {
-    return Container(
-      child: Column(
-        children: [
-          Container(
-            margin: EdgeInsets.only(top: Dimensions.margin16),
-            alignment: Alignment.centerLeft,
-            child: Text(
-              "资金管理",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-            child: Container(
-              child: Column(
-                children: [
-                  // 提现账号
-                  buildWithdrawalAccount(context),
-                  // 账户流水
-                  buildAccountStatement(context),
-                  // 资金信息
-                  buildFinancialInformation(context),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  static String _orDash(Object? value) {
+    final text = value?.toString() ?? '';
+    return text.isEmpty ? '—' : text;
   }
+}
 
-  Widget buildWithdrawalAccount(BuildContext context) {
+class _FundStat extends StatelessWidget {
+  const _FundStat({required this.label, required this.value, this.emphasized = false});
+
+  final String label;
+  final String value;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "提现账号",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: Dimensions.padding8),
-                  Icon(
-                    size: Dimensions.iconSize32,
-                    Icons.arrow_forward,
-                  ),
-                ],
-              ),
-              // TODO 加上默认提现账号信息
-              // SizedBox(height: Dimensions.margin16),
-              // Container(
-              //   alignment: Alignment.centerLeft,
-              //   child: Text(
-              //     "户主：李华强\n"
-              //     "账号：6217****2811\n"
-              //     "银行：招商银行",
-              //     style: TextStyle(
-              //       color: Colors.grey,
-              //       fontSize: Dimensions.fontSize32,
-              //     ),
-              //   ),
-              // ),
-            ],
-          ),
-          onPressed: () async {
-            Get.to(WithdrawalAccountPage());
-          },
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
+        Text(
+          label,
+          style: ErgenType.caption.copyWith(color: ErgenColors.inkSecondary),
         ),
-      ],
-    );
-  }
-
-  Widget buildAccountStatement(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
+        const SizedBox(height: ErgenSpacing.xxs),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ErgenType.numberSmall.copyWith(
+            color: emphasized ? ErgenColors.ink : ErgenColors.inkSecondary,
           ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "账户流水",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: Dimensions.padding8),
-                  Icon(
-                    size: Dimensions.iconSize32,
-                    Icons.arrow_forward,
-                  ),
-                ],
-              ),
-            ],
-          ),
-          onPressed: () async {
-            Get.to(TransactionPage());
-          },
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  Widget buildFinancialInformation(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "资金信息",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  // SizedBox(width: Dimensions.padding8),
-                  // Icon(
-                  //   size: Dimensions.iconSize32,
-                  //   Icons.arrow_forward,
-                  // ),
-                ],
-              ),
-              SizedBox(height: Dimensions.margin16),
-              Obx(
-                () => Container(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    "可提现余额（元）：${funds.value?.availableFunds}\n"
-                    "冻结金额（元）：${funds.value?.frozenFunds}\n"
-                    "待结算金额（元）：${funds.value?.pendingFunds}",
-                    style: TextStyle(
-                      color: Colors.grey,
-                      fontSize: Dimensions.fontSize32,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          onPressed: () async {},
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  Widget buildName(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "店铺名称",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  // SizedBox(width: Dimensions.padding8),
-                  // Icon(
-                  //   size: Dimensions.iconSize32,
-                  //   Icons.arrow_forward,
-                  // ),
-                ],
-              ),
-              SizedBox(height: Dimensions.margin16),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "${merchant.value?.name}",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: Dimensions.fontSize32,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          onPressed: () async {},
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  Widget buildId(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "店铺ID",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  // SizedBox(width: Dimensions.padding8),
-                  // Icon(
-                  //   size: Dimensions.iconSize32,
-                  //   Icons.arrow_forward,
-                  // ),
-                ],
-              ),
-              SizedBox(height: Dimensions.margin16),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "${merchant.value?.id}",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: Dimensions.fontSize32,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          onPressed: () async {},
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  Widget buildPhoneNumber(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "联系电话",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  // SizedBox(width: Dimensions.padding8),
-                  // Icon(
-                  //   size: Dimensions.iconSize32,
-                  //   Icons.arrow_forward,
-                  // ),
-                ],
-              ),
-              SizedBox(height: Dimensions.margin16),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "${merchant.value?.phone}",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: Dimensions.fontSize32,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          onPressed: () async {
-            // Get.to(ChangePhoneNumberPage());
-          },
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  Widget buildAddress(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "店铺地址",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  // SizedBox(width: Dimensions.padding8),
-                  // Icon(
-                  //   size: Dimensions.iconSize32,
-                  //   Icons.arrow_forward,
-                  // ),
-                ],
-              ),
-              SizedBox(height: Dimensions.margin16),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "地址：${merchant.value?.province}"
-                  "${merchant.value?.city}"
-                  "${merchant.value?.district}"
-                  "${merchant.value?.detailedAddress}\n"
-                  "经纬度：${merchant.value?.longitude}，${merchant.value?.latitude}",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: Dimensions.fontSize32,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          onPressed: () async {},
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        ),
-      ],
-    );
-  }
-
-  Widget buildBusinessStatus(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(height: Dimensions.margin16),
-        CupertinoButton(
-          minSize: Dimensions.button60,
-          padding: EdgeInsets.only(
-            left: Dimensions.padding16,
-            right: Dimensions.padding16,
-            top: Dimensions.padding16,
-            bottom: Dimensions.padding16,
-          ),
-          borderRadius: BorderRadius.all(
-            Radius.circular(Dimensions.borderRadius12),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "营业状态",
-                      textAlign: TextAlign.left,
-                      style: TextStyle(
-                        fontSize: Dimensions.fontSize32,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: Dimensions.padding8),
-                  Icon(
-                    size: Dimensions.iconSize32,
-                    Icons.arrow_forward,
-                  ),
-                ],
-              ),
-              SizedBox(height: Dimensions.margin16),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  "${merchant.value?.isActive ?? false ? "营业中" : "已打烊"}",
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: Dimensions.fontSize32,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          onPressed: () async {},
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
         ),
       ],
     );

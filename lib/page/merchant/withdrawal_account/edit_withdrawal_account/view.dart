@@ -1,16 +1,23 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/merchant_controller.dart';
 import 'package:zheergen_merchant_end/common/models/withdrawal_account.dart';
+import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_bottom_bar.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_button.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_confirm_dialog.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_text_field.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
 import 'package:zheergen_merchant_end/page/merchant/withdrawal_account/edit_withdrawal_account/state.dart';
-import '../../../../common/dimensions.dart';
-import '../../../../common/utility/common.dart';
-import '../../../../common/widget/app_bar_scaffold.dart';
-import '../../../../common/widget/dialog/text_dialog.dart';
-import '../../../../common/widget/page_scaffold.dart';
+import 'package:zheergen_merchant_end/page/merchant/withdrawal_account/widgets/default_account_switch.dart';
 import 'logic.dart';
 
+/// 编辑提现账号：和新增同一套表单，底部换成「删除 + 更新」。
+///
+/// 删除是破坏性操作，走 `danger` 变体 + 二次确认（`showErgenConfirmDialog`），
+/// 不用原来的 `TextDialog`（深色半透明卡）。
 class EditWithdrawalAccountPage extends StatelessWidget {
   final EditWithdrawalAccountLogic logic;
   final EditWithdrawalAccountState state;
@@ -27,336 +34,79 @@ class EditWithdrawalAccountPage extends StatelessWidget {
       assignId: true,
       builder: (logic) {
         return PageScaffold(
-          appBar: AppBarScaffold(
-            titleString: "编辑提现账号",
+          backgroundColor: ErgenColors.canvas,
+          extendBody: false,
+          extendBodyBehindAppBar: false,
+          appBar: const AppBarScaffold(titleString: '编辑提现账号'),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              ErgenSpacing.page,
+              ErgenSpacing.md,
+              ErgenSpacing.page,
+              ErgenSpacing.xl,
+            ),
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ErgenTextField(
+                  controller: state.bankNameController,
+                  label: '银行名称',
+                  hintText: '填写银行名称',
+                ),
+                const SizedBox(height: ErgenSpacing.md),
+                ErgenTextField(
+                  controller: state.bankAccountNumberController,
+                  label: '银行卡账号',
+                  hintText: '填写银行卡账号',
+                  keyboardType: TextInputType.number,
+                ),
+                const SizedBox(height: ErgenSpacing.md),
+                ErgenTextField(
+                  controller: state.bankAccountHolderController,
+                  label: '银行卡户主',
+                  hintText: '填写银行卡户主',
+                ),
+                DefaultAccountSwitch(isDefault: state.isDefault),
+              ],
+            ),
           ),
-          body: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(
-                    left: Dimensions.margin16,
-                    // 状态栏占位 + AppBar占位
-                    top: MediaQuery.of(context).padding.top +
-                        AppBarScaffold.appBarHeight -
-                        Dimensions.margin16,
-                    right: Dimensions.margin16,
-                    bottom: Dimensions.margin16 * 2 +
-                        Dimensions.button60 +
-                        Dimensions.margin16 * 2,
-                  ),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  child: Column(
-                    children: [
-                      // 银行名称
-                      buildBankNameTitle(),
-                      buildBankName(context),
-                      // 银行卡账号
-                      buildBankAccountNumberTitle(),
-                      buildBankAccountNumber(context),
-                      // 银行卡户主
-                      buildBankAccountHolderTitle(),
-                      buildBankAccountHolder(context),
-                      // 是否为默认提现账户
-                      buildIsDefaultTitle(),
-                      buildIsDefault(context),
-                    ],
+          bottomNavigationBar: ErgenBottomBar(
+            child: Row(
+              children: [
+                Expanded(
+                  child: ErgenButton(
+                    label: '删除',
+                    variant: ErgenButtonVariant.danger,
+                    expand: true,
+                    onPressed: () => showDeleteAlertDialog(context),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: ErgenSpacing.sm),
+                Expanded(
+                  child: ErgenButton(
+                    label: '更新',
+                    expand: true,
+                    onPressed: () => logic.updateWithdrawalAccount(context),
+                  ),
+                ),
+              ],
+            ),
           ),
-          bottomNavigationBar: buildBottomBar(context),
         );
       },
     );
   }
 
-  Widget buildBankName(BuildContext context) {
-    return Container(
-      height: Dimensions.button60,
-      margin: EdgeInsets.only(top: Dimensions.margin16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-      ),
-      alignment: Alignment.centerLeft,
-      child: TextField(
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-        controller: state.bankNameController,
-        decoration: InputDecoration(
-          border: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          hintText: "填写银行名称",
-          contentPadding: EdgeInsets.all(Dimensions.padding16),
-        ),
-      ),
-    );
-  }
-
-  Widget buildBankNameTitle() {
-    return Container(
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        "银行名称",
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-      ),
-    );
-  }
-
-  Widget buildBankAccountNumber(BuildContext context) {
-    return Container(
-      height: Dimensions.button60,
-      margin: EdgeInsets.only(top: Dimensions.margin16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-      ),
-      alignment: Alignment.centerLeft,
-      child: TextField(
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-        controller: state.bankAccountNumberController,
-        decoration: InputDecoration(
-          border: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          hintText: "填写银行卡账号",
-          contentPadding: EdgeInsets.all(Dimensions.padding16),
-        ),
-      ),
-    );
-  }
-
-  Widget buildBankAccountNumberTitle() {
-    return Container(
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        "银行卡账号",
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-      ),
-    );
-  }
-
-  Widget buildBankAccountHolder(BuildContext context) {
-    return Container(
-      height: Dimensions.button60,
-      margin: EdgeInsets.only(top: Dimensions.margin16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-      ),
-      alignment: Alignment.centerLeft,
-      child: TextField(
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-        controller: state.bankAccountHolderController,
-        decoration: InputDecoration(
-          border: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          hintText: "填写银行卡户主",
-          contentPadding: EdgeInsets.all(Dimensions.padding16),
-        ),
-      ),
-    );
-  }
-
-  Widget buildBankAccountHolderTitle() {
-    return Container(
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        "银行卡户主",
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-      ),
-    );
-  }
-
-  Widget buildIsDefault(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Container(
-            height: Dimensions.button60,
-            margin: EdgeInsets.only(top: Dimensions.margin16),
-            alignment: Alignment.centerLeft,
-            child: Text(
-              "提现时会自动提现到默认提现账号中",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-                color: Colors.grey,
-              ),
-            ),
-          ),
-        ),
-        Obx(
-          () => ClipRRect(
-            borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-            child: BackdropFilter(
-              filter: buildImageFilter(),
-              child: CupertinoButton(
-                minSize: Dimensions.button60,
-                color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                padding: EdgeInsets.zero,
-                child: Transform.scale(
-                  scale: 1.8,
-                  child: Checkbox(
-                    checkColor: Theme.of(context).colorScheme.onSurface,
-                    activeColor: Colors.transparent,
-                    side: const BorderSide(color: Colors.transparent),
-                    fillColor: WidgetStateProperty.all(Colors.transparent),
-                    materialTapTargetSize: MaterialTapTargetSize.padded,
-                    overlayColor:
-                        WidgetStateProperty.all<Color?>(Colors.transparent),
-                    value: state.isDefault.value,
-                    onChanged: (bool? value) {
-                      state.isDefault.value = value!;
-                    },
-                  ),
-                ),
-                onPressed: () async {},
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget buildIsDefaultTitle() {
-    return Container(
-      margin: EdgeInsets.only(
-        top: Dimensions.margin16,
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        "是否为默认提现账号",
-        style: TextStyle(
-          fontSize: Dimensions.fontSize32,
-        ),
-      ),
-    );
-  }
-
-  Widget buildBottomBar(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Container(
-            margin: EdgeInsets.only(
-              left: Dimensions.margin16,
-              top: Dimensions.margin16,
-              bottom: Dimensions.margin16,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-            ),
-            clipBehavior: Clip.hardEdge,
-            child: BackdropFilter(
-              filter: buildImageFilter(),
-              child: CupertinoButton(
-                color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                minSize: Dimensions.button60,
-                padding: EdgeInsets.all(Dimensions.padding16),
-                child: Text(
-                  "删除",
-                  style: TextStyle(
-                    fontSize: Dimensions.fontSize32,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                onPressed: () async {
-                  showDeleteAlertDialog(context);
-                },
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: Container(
-            margin: EdgeInsets.all(
-              Dimensions.margin16,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-            ),
-            clipBehavior: Clip.hardEdge,
-            child: BackdropFilter(
-              filter: buildImageFilter(),
-              child: CupertinoButton(
-                color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-                minSize: Dimensions.button60,
-                padding: EdgeInsets.all(Dimensions.padding16),
-                child: Text(
-                  "更新",
-                  style: TextStyle(
-                    fontSize: Dimensions.fontSize32,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                onPressed: () async {
-                  await logic.updateWithdrawalAccount(context);
-                },
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Future<void> showDeleteAlertDialog(BuildContext context) async {
-    showDialog<String>(
-      context: context,
-      builder: (context) => TextDialog(
-        title: "确认删除？",
-        actions: [
-          CupertinoButton(
-            minSize: Dimensions.button60,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            child: Text(
-              "确认",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-            onPressed: () => Navigator.pop(context, 'confirm'),
-          ),
-          SizedBox(height: Dimensions.margin16),
-          CupertinoButton(
-            minSize: Dimensions.button60,
-            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-            child: Text(
-              "取消",
-              style: TextStyle(
-                fontSize: Dimensions.fontSize32,
-              ),
-            ),
-            onPressed: () => Navigator.pop(context, 'cancel'),
-          ),
-        ],
-      ),
-    ).then((value) async {
-      if (value == 'confirm') {
-        await logic.deleteWithdrawalAccount(context);
-      }
-    });
+    final confirmed = await showErgenConfirmDialog(
+      context,
+      title: '删除这个提现账号？',
+      message: '删除后如果它是默认账号，需要重新设置一个。',
+      confirmLabel: '删除',
+      destructive: true,
+    );
+    if (!confirmed) return;
+    await logic.deleteWithdrawalAccount(context);
   }
 }
