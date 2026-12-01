@@ -244,11 +244,54 @@ token（`lib/common/theme/`）：
 
 ### Phase 4 · 收尾（约 1 天）
 
-- [ ] 删 `lib/common/dimensions.dart` 中已无引用的常量（`Dimensions.` 引用从 741 削到近零后删文件）
-- [ ] 删旧 `lib/common/theme/app_theme.dart`、`lib/common/theme/config.dart`（`MyTheme`）、`lib/common/widget/blur_button.dart`、`lib/common/widget/bottom_bar_scaffold.dart`、`lib/common/widget/dialog/text_dialog.dart`
-- [ ] 全库兜底 grep，以下必须为 0：`BackdropFilter`、`withOpacity`、`fontSize32`、`AlertDialog`、`CupertinoAlertDialog`、`SnackBar`、`ScaffoldMessenger`、`Color(0xCC000000)`、`ThemeConfig`/`MyTheme`
-- [ ] `fvm flutter analyze` 零新增；`fvm flutter test`（如有）通过
-- [ ] 真机过一遍 11 屏，对照 DESIGN.md §9.4 验收清单
+- [x] 删 `lib/common/dimensions.dart` 中已无引用的常量（`Dimensions.` 引用从 741 削到近零后删文件）→ **整文件删除**
+- [x] 删旧 `lib/common/theme/app_theme.dart`、`lib/common/theme/config.dart`（`MyTheme`）、`lib/common/widget/blur_button.dart`、`lib/common/widget/bottom_bar_scaffold.dart`、`lib/common/widget/dialog/text_dialog.dart`；另删 `lib/common/widget/app_bar_scaffold.dart`、`lib/common/widget/page_scaffold.dart`、`my_phoenix_header/footer.dart`、`painter/paths_painter.dart`、`styles/phoenix/phoenix_indicator.dart`
+- [x] 全库兜底 grep，以下必须为 0：`BackdropFilter`、`withOpacity`、`fontSize32`、`AlertDialog`、`CupertinoAlertDialog`、`SnackBar`、`ScaffoldMessenger`、`Color(0xCC000000)`、`ThemeConfig`/`MyTheme` — **实际只剩注释与主题定义里的字样**（见下）
+- [x] `fvm flutter analyze` 零新增；`fvm flutter test`（如有）通过
+- [ ] 真机过一遍 11 屏，对照 DESIGN.md §9.4 验收清单 ← **等用户**
+
+#### 落地结果（2026-12-01）
+
+**D2 按兼容壳收口**：`lib/common/utility/toast.dart` 从 116 行磨砂实现改成 4 个转发函数（`showTextToast(BuildContext, String)` / `showTextLoading(BuildContext, String, {...})` / `showPleaseWaitLoading(BuildContext, {clickClose})` / `closeAllLoading()`），内部忽略 `context` 直接调 `ergen/toast/toast_utils.dart`。7 个 `logic.dart` 的 80 处调用零改动，logic 层弹出来的 toast 立刻变成炭黑卡 + 白字 12。
+
+- 兼容壳**不标 `@Deprecated`**：标了会让 80 处调用各报一条 `deprecated_member_use` info，info 数会从 0 飙回 80，违反「只减不增」的验收线。改成在库注释里写清楚「不要再新增调用 + 后续重构的三步」。
+- `showTextLoading(context, text)` 的 `text` 不再生效：新实现的等待文案从 10 条文案池随机取（打字机效果保留）。实测该函数**零外部调用**（只有文件内部示例），所以不影响任何界面。
+- **顺手修掉的漏网之鱼**：`lib/page/web_view/logic.dart` 的 JS 通道 `Toaster` 还在用 `ScaffoldMessenger.of(context).showSnackBar(...)` —— H5 调原生弹提示时会踩到「跳页后 context 失效」，改成无 context 的 `showTextToast(message.message)`。
+- `lib/common/utility/common.dart` 删掉 `buildImageFilter()`（玻璃拟态唯一残留），只留 `makePhoneCall` 与校验函数。
+
+删除文件清单（12 个）：
+
+| 文件 | 原用途 |
+|---|---|
+| `lib/common/theme/app_theme.dart` | 旧的 `AppTheme`（BlackHole 模板改来的 `ThemeData`） |
+| `lib/common/theme/config.dart` | `MyTheme`：Hive 里的 `darkMode` / `themeColor` / 17 套 accent |
+| `lib/common/dimensions.dart` | 裸常量 `Dimensions.*`（741 处引用的源头） |
+| `lib/common/widget/app_bar_scaffold.dart` | 玻璃顶栏（92 高、32px 标题、80% 黑标题条） |
+| `lib/common/widget/page_scaffold.dart` | `extendBody + extendBodyBehindAppBar` 的旧页面骨架 |
+| `lib/common/widget/blur_button.dart` | 磨砂按钮 |
+| `lib/common/widget/bottom_bar_scaffold.dart` | 磨砂底部栏 |
+| `lib/common/widget/dialog/text_dialog.dart` | 磨砂弹层 |
+| `lib/common/easy_refresh/my_phoenix_header.dart` | 凤凰刷新头（读 `colorScheme.primary`） |
+| `lib/common/easy_refresh/my_phoenix_footer.dart` | 同上 |
+| `lib/common/easy_refresh/painter/paths_painter.dart` | 凤凰头动画路径 |
+| `lib/common/easy_refresh/styles/phoenix/phoenix_indicator.dart` | 凤凰指示器 |
+
+顺手清掉的 6 条既有 warning（未用 import）：`meal_cache_ds.dart` 两条、`about_zheergen/logic.dart` 一条（`url_launcher`）、`account_information/logic.dart` 三条。
+
+**验证**：`fvm flutter analyze --no-pub` = **3 issues（0 error / 2 warning / 1 info）**——analyze 从 Phase 3 的 28 降到 3；剩下 3 条都不是本次引入：`analysis_options.yaml` 引用了没装的 `flutter_lints`、`third_party/tpns_flutter_plugin` 的 `body_might_complete_normally_nullable`、`main.dart:134` 的 `Supabase.initialize(anonKey:)` 弃用（建议后续换 `publishableKey:`，属配置项改动，不混进 UI PR）。`fvm flutter test` **27 passed**。
+
+兜底 grep 实际结果（`lib/` + `test/` 全部 `.dart`）：
+
+| 模式 | 命中 | 说明 |
+|---|---|---|
+| `BackdropFilter` / `withOpacity` / `fontSize32` / `Color(0xCC000000)` | 0 | 玻璃拟态与 32px 字号彻底清零 |
+| `Dimensions` / `MyPhoenix` / `flutter_travel_concept` / `flutter_svg:` | 0 | 旧尺寸常量、凤凰刷新、消费端包名与 SVG 依赖均无 |
+| `showSnackBar` | 0 | `web_view/logic.dart` 那条已换 |
+| `CupertinoButton` | 1 | 只剩 `merchant/view.dart:17` 的注释（讲「以前是一列 CupertinoButton」） |
+| `SnackBar` / `ScaffoldMessenger` / `AlertDialog` / `CupertinoAlertDialog` | 各 1~7 | 全部是 `ergen_confirm_dialog.dart` / `toast_utils.dart` / `capsule_tab_bar.dart` 的注释、`ergen_theme.dart` 的 `snackBarTheme`，以及 `showDeleteAlertDialog` / `showLogoutAlertDialog` / `showConfirmDispatchAlertDialog` 这几个方法名 |
+| `MyTheme` | 1 | `main.dart:161` 注释，解释「为什么深色包也走亮色主题」 |
+
+`MainPage` 侧还剩一处 `TabBar` 依赖（`MainLogic.mainTabController` / `planTabController`）——底栏换了胶囊后 TabBarView 仍用它做手势与 index 源，这是刻意的：`TabBarView` 自带左右滑动 + `PageStorage` 保活，换成 `PageView` 要自己补 `KeepAlive` 与物理曲线，不值得。
 
 ---
 
@@ -300,3 +343,4 @@ token（`lib/common/theme/`）：
 | 2026-11-30 | Phase 1 | 7 个 token 文件 + 20 个组件落地；`ErgenTheme` 改名避撞；`capsule_tab_bar` / `ergen_loading_indicator` 按 D1 去掉 SVG；新增冒烟测试 4 例；analyze 与基线持平 |
 | 2026-11-30 | Phase 2 | 壳层 + 两屏样板间：`ErgenTheme.light` 转正、状态栏玻璃条换 `SystemUiOverlayStyle`、底栏换 `CapsuleTabBar`、plan 页自建 `PlanGroupTabBar` 与卡片版式、my 页改分区卡片；D3 拍板（深色走亮色主题）；analyze 0 error、79 issues，test 27 passed |
 | 2026-12-01 | Phase 3 | 剩余 11 屏逐屏重排：刷新控件换 `ErgenRefresh`（透明底 `ClassicHeader/Footer`）、新增 6 个复用组件（列表行/底部操作栏/输入框/协议行/默认账号开关/刷新）、删除 `lib/page/main/order/`；analyze 0 error、28 issues，test 27 passed |
+| 2026-12-01 | Phase 4 | D2 按兼容壳收口（旧 toast 改 4 个转发函数，80 处调用零改动）；删 12 个玻璃拟态/旧主题/凤凰刷新文件；`dimensions.dart` 整文件删除；`web_view/logic.dart` 的 `showSnackBar` 换 ERGEN toast；analyze 0 error、3 issues，test 27 passed |

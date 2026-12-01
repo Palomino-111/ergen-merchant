@@ -1,116 +1,49 @@
-import 'package:animated_text_kit/animated_text_kit.dart';
-import 'package:bot_toast/bot_toast.dart';
-import 'package:flutter/material.dart';
-import '../dimensions.dart';
-import 'common.dart';
+/// 旧版 Toast 入口 —— 兼容壳，**不要再新增调用**。
+///
+/// ERGEN 换皮后，toast 的唯一实现在
+/// `lib/common/widget/ergen/toast/toast_utils.dart`：颜色写死 token、挂全局
+/// overlay、不需要 `BuildContext`，所以「弹完 toast 立刻跳页」「await 之后
+/// context 已经 unmounted」这些场景都是安全的。
+///
+/// 这里保留 4 个旧签名的转发函数，只为让 logic 层那 80 处历史调用（7 个
+/// `logic.dart`）不用在换皮 PR 里跟着改方法签名。`context` 参数被刻意忽略：
+/// 新实现不需要它，传进来的 context 也不会被读取。
+///
+/// 后续单独的重构里应该做三件事，做完就能删掉本文件：
+/// 1. 调用点改成 `showTextToast('文案')`（去掉首参）；
+/// 2. `login(BuildContext)` / `addWithdrawalAccount(BuildContext)` 这类
+///    「只为 toast 才要 context」的方法签名去掉该参数；
+/// 3. 失败/成功提示顺手换成 `showSuccessToast` / `showErrorToast`，
+///    旧入口只有一种「灰底文字」形态，看不出语义。
+library;
 
-showTextToast(
-  BuildContext context,
-  String text,
-) {
-  BotToast.showCustomText(
-    align: Alignment.center,
-    toastBuilder: ((cancelFunc) => Container(
-          clipBehavior: Clip.hardEdge,
-          margin: EdgeInsets.all(Dimensions.margin16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-          ),
-          child: BackdropFilter(
-            filter: buildImageFilter(),
-            child: Container(
-              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-              padding: EdgeInsets.all(Dimensions.padding16),
-              child: Text(
-                text,
-                style: TextStyle(
-                  decoration: TextDecoration.none,
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: Dimensions.fontSize32,
-                  fontWeight: FontWeight.normal,
-                ),
-              ),
-            ),
-          ),
-        )),
-  );
+import 'package:flutter/widgets.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/toast/toast_utils.dart'
+    as ergen_toast;
+
+/// 兼容旧调用：`showTextToast(context, '已保存')`。
+void showTextToast(BuildContext context, String text) {
+  ergen_toast.showTextToast(text);
 }
 
-// 例子：showTextLoading(context, "☺ 请稍后...");
-showTextLoading(
+/// 兼容旧调用。旧实现会逐字打出 [text]，新实现从内置文案池随机取一条
+/// （打字机效果保留），所以 [text] 不再生效，其余参数只为签名兼容。
+void showTextLoading(
   BuildContext context,
   String text, {
   bool clickClose = false,
   Duration speed = const Duration(milliseconds: 300),
-  Duration pause = const Duration(milliseconds: 300),
+  Duration pause = const Duration(milliseconds: 1000),
 }) {
-  BotToast.showCustomLoading(
-    align: Alignment.center,
-    toastBuilder: ((cancelFunc) => Container(
-          clipBehavior: Clip.hardEdge,
-          margin: EdgeInsets.all(Dimensions.margin16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Dimensions.borderRadius12),
-          ),
-          child: BackdropFilter(
-            filter: buildImageFilter(),
-            child: Container(
-              color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
-              padding: EdgeInsets.all(Dimensions.padding16),
-              child: AnimatedTextKit(
-                animatedTexts: [
-                  // TODO 这里的动画曲线还是不是很理想，后续自己定制一下吧，例如可以通过定制ColorizeAnimatedText实现那种来回变色的文字动画，或者实现跑马灯文字动画
-                  TyperAnimatedText(
-                    text,
-                    textStyle: TextStyle(
-                      fontSize: Dimensions.fontSize32,
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                    speed: speed,
-                    curve: Curves.fastEaseInToSlowEaseOut,
-                  ),
-                  // TypewriterAnimatedText的结尾的cursor会占用8次speed的时间用于闪烁效果，不好用，所以还是改成TyperAnimatedText了，方便控制速度
-                  // TypewriterAnimatedText(
-                  //   text,
-                  //   textStyle: TextStyle(
-                  //     fontSize: Dimensions.fontSize32,
-                  //     fontWeight: FontWeight.bold,
-                  //     color: Theme.of(context).colorScheme.onSurface,
-                  //   ),
-                  //   speed: speed,
-                  //   curve: Curves.fastEaseInToSlowEaseOut,
-                  //   cursor: "",
-                  // ),
-                ],
-                pause: pause,
-                repeatForever: true,
-                stopPauseOnTap: false,
-                displayFullTextOnTap: false,
-                // controller: myAnimatedTextController,
-              ),
-            ),
-          ),
-        )),
-    clickClose: clickClose,
-  );
+  ergen_toast.showPleaseWaitLoading(clickClose: clickClose);
 }
 
-showPleaseWaitLoading(
-  BuildContext context, {
-  bool clickClose = false,
-}) {
-  showTextLoading(
-    context,
-    "☺ 请稍后...",
-    clickClose: clickClose,
-    // 动画总用时300 x 8 = 2.4秒，由于用了Curves.fastEaseInToSlowEaseOut的动画曲线，因此效果是快速出现一部分文字，在慢慢出现剩下的，最后可能会有一点点时间看上去是停顿的，要的就是这个效果
-    speed: Duration(milliseconds: 300),
-    // 两次动画之间间隔1秒时间
-    pause: Duration(milliseconds: 1000),
-  );
+/// 兼容旧调用：`showPleaseWaitLoading(context)`，必须配 [closeAllLoading]。
+void showPleaseWaitLoading(BuildContext context, {bool clickClose = false}) {
+  ergen_toast.showPleaseWaitLoading(clickClose: clickClose);
 }
 
-closeAllLoading() {
-  BotToast.closeAllLoading();
+/// 关闭所有等待提示，可重复调用。
+void closeAllLoading() {
+  ergen_toast.closeAllLoading();
 }

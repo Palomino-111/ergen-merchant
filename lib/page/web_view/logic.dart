@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/toast/toast_utils.dart';
 import 'state.dart';
 
 class WebViewLogic extends GetxController {
@@ -89,9 +90,9 @@ Page resource error:
       ..addJavaScriptChannel(
         'Toaster',
         onMessageReceived: (JavaScriptMessage message) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(message.message)),
-          );
+          // H5 通过 Toaster.postMessage 触发原生提示。用无 context 的 ERGEN
+          // toast：H5 里跳完页再弹也不会踩到已失效的 context。
+          showTextToast(message.message);
         },
       )
 

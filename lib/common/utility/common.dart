@@ -1,7 +1,4 @@
-import 'dart:ui';
 import 'package:url_launcher/url_launcher.dart';
-
-ImageFilter buildImageFilter() => ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0);
 
 double? parseDouble(dynamic value) {
   if (value is! num) return null;
