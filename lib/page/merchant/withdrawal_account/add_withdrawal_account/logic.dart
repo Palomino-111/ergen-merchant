@@ -18,11 +18,11 @@ class AddWithdrawalAccountLogic extends GetxController {
     if (state.bankName == "" ||
         state.bankAccountNumber == "" ||
         state.bankAccountHolder == "") {
-      showTextToast(context, '😝 还没填写完整哦！');
+      showTextToast(context, '还没填写完整哦！');
     }
     final merchantId = state.merchant.value!.id;
     if (merchantId == null) {
-      showTextToast(context, '😂 未登录!');
+      showTextToast(context, '未登录!');
       return;
     }
     // TODO 检查默认提现账号需要且只能有一个
@@ -36,13 +36,13 @@ class AddWithdrawalAccountLogic extends GetxController {
         isDefault: state.isDefault.value,
       ));
       closeAllLoading();
-      showTextToast(context, "🥳 添加成功");
+      showTextToast(context, "添加成功");
       Get.back();
     } on ShowableException catch (e) {
       showTextToast(context, e.message);
     } catch (e, st) {
       print("addWithdrawalAccount, $e, $st");
-      showTextToast(context, "😂 添加失败，未知错误！");
+      showTextToast(context, "添加失败，未知错误！");
     }
     closeAllLoading();
   }

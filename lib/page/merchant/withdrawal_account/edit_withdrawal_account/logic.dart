@@ -23,7 +23,7 @@ class EditWithdrawalAccountLogic extends GetxController {
     String bankAccountNumber = state.bankAccountNumberController.text;
     String bankAccountHolder = state.bankAccountHolderController.text;
     if (bankName == "" || bankAccountNumber == "" || bankAccountHolder == "") {
-      showTextToast(context, '😝 还没填写完整哦！');
+      showTextToast(context, '还没填写完整哦！');
     }
     // TODO 检查默认提现账号需要且只能有一个
     try {
@@ -39,13 +39,13 @@ class EditWithdrawalAccountLogic extends GetxController {
         ),
       );
       closeAllLoading();
-      showTextToast(context, "🥳 更新成功");
+      showTextToast(context, "更新成功");
       Get.back();
     } on ShowableException catch (e) {
       showTextToast(context, e.message);
     } catch (e, st) {
       print("addWithdrawalAccount, $e, $st");
-      showTextToast(context, "😂 添加失败，未知错误！");
+      showTextToast(context, "添加失败，未知错误！");
     }
     closeAllLoading();
   }
@@ -57,13 +57,13 @@ class EditWithdrawalAccountLogic extends GetxController {
         state.withdrawalAccount,
       );
       closeAllLoading();
-      showTextToast(context, "🥳 删除成功");
+      showTextToast(context, "删除成功");
       Get.back();
     } on ShowableException catch (e) {
       showTextToast(context, e.message);
     } catch (e, st) {
       print("addWithdrawalAccount, $e, $st");
-      showTextToast(context, "😂 添加失败，未知错误！");
+      showTextToast(context, "添加失败，未知错误！");
     }
     closeAllLoading();
   }

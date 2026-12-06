@@ -185,7 +185,7 @@ class MerchantController extends GetxController {
       await fetchWithdrawalAccountList();
     } catch (e, st) {
       print("deleteWithdrawalAccount, fail, $e, $st");
-      throw ShowableException('😂 删除失败，未知错误！');
+      throw ShowableException('删除失败，未知错误！');
     }
   }
 

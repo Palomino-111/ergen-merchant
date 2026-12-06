@@ -7,12 +7,15 @@ import 'package:zheergen_merchant_end/common/easy_refresh/ergen_refresh.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/meal_delivery_order_controller/meal_delivery_order_list_controller.dart';
 import 'package:zheergen_merchant_end/common/models/delivery_status.dart';
 import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_size.dart';
 import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
 import 'package:zheergen_merchant_end/common/theme/app_typography.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/container_card.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_button.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_confirm_dialog.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_dialog_card.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_empty_state.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/ergen_text_field.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/material_symbol.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/tag_pill.dart';
@@ -23,6 +26,8 @@ import 'package:zheergen_merchant_end/page/main/logic.dart';
 import 'package:zheergen_merchant_end/page/main/plan/widgets/plan_group_tab_bar.dart';
 
 import '../../../common/exception/showable_exception.dart';
+import '../../../common/models/cancel_delivery_result.dart';
+import '../../../common/models/delivery_cancel_reason.dart';
 import '../../../common/models/dish_sku.dart';
 import '../../../common/models/dispatch_result.dart';
 import '../../../common/models/meal.dart';
@@ -265,6 +270,11 @@ class PlanStatefulWidget extends State<PlanPage>
     final bool canDispatch =
         deliveryStatus == DeliveryStatus.awaitingPreparation ||
             deliveryStatus == DeliveryStatus.preparing;
+    // 服务端只接受 awaiting_delivery / delivering 的取消（另有 409 保护待制作
+    // 状态），所以按钮也只在「在途」组露出，避免商家在不能取消的时候白点
+    final bool canCancel =
+        deliveryStatus == DeliveryStatus.awaitingDelivery ||
+            deliveryStatus == DeliveryStatus.delivering;
     final bool isCancelled = deliveryStatus == DeliveryStatus.cancelled;
 
     final Widget card = ContainerCard(
@@ -357,6 +367,21 @@ class PlanStatefulWidget extends State<PlanPage>
                       color: ErgenColors.onAction,
                     ),
                     onPressed: () => showConfirmDispatchAlertDialog(
+                      context,
+                      mealDeliveryOrder,
+                    ),
+                  ),
+                ),
+              ],
+              if (canCancel) ...[
+                const SizedBox(width: ErgenSpacing.sm),
+                Expanded(
+                  child: ErgenButton(
+                    label: '取消配送',
+                    height: 44,
+                    variant: ErgenButtonVariant.danger,
+                    labelStyle: ErgenType.button,
+                    onPressed: () => showCancelDeliveryDialog(
                       context,
                       mealDeliveryOrder,
                     ),
@@ -517,6 +542,257 @@ class PlanStatefulWidget extends State<PlanPage>
     logic.toPrepareController.applyDispatched(
       mealDeliveryOrder.id,
       result.status,
+    );
+  }
+
+  /// 取消配送
+  ///
+  /// 原因弹窗本身就是确认步骤（会有取消费），所以不再叠一层二次确认。
+  /// 成功后只做局部更新、不整体刷新：
+  /// - 「在途」：这一单必须立刻消失（applyOrderStatusChanged 按 id 移出分组）；
+  /// - 「全部」：同一单保留卡片、状态刷成「已取消」；
+  /// - 「已结束」：这里不管，靠下拉刷新带出来——Realtime 只更新已在列表里的单，
+  ///   不会把单插进另一个分组，所以刷新是最稳妥的。
+  Future<void> showCancelDeliveryDialog(
+    BuildContext context,
+    MealDeliveryOrder mealDeliveryOrder,
+  ) async {
+    // 列表数据可能是几分钟前拉的，点的时候服务端状态可能已经变了：
+    // 已送达/已收货的单服务端会 409，这里先本地拦一次，避免白跑一次请求
+    final DeliveryStatus? status =
+        DeliveryStatus.fromKey(mealDeliveryOrder.status);
+    if (status != DeliveryStatus.awaitingDelivery &&
+        status != DeliveryStatus.delivering) {
+      ergen_toast.showTextToast('状态错误，当前状态：${status?.localized(context)}');
+      return;
+    }
+
+    // 点「再想想」/ 遮罩 / 返回键都是 pop(null)，表示不取消
+    final _CancelDeliveryRequest? request =
+        await showDialog<_CancelDeliveryRequest>(
+      context: context,
+      builder: (_) => const _CancelDeliveryDialog(),
+    );
+    if (request == null) return;
+
+    // 失败时 logic 内部已经 toast 过了，返回 null 表示没取消成功
+    final CancelDeliveryResult? result = await logic.cancelMealDeliveryOrder(
+      context,
+      mealDeliveryOrder,
+      reason: request.reason.key,
+      cancelMsg: request.cancelMsg,
+    );
+    if (result == null) return;
+
+    // 三种「成功」的语义不同，文案必须分开：
+    // ①幂等：这单其实早已取消，本次没有重复取消/重复扣费；
+    // ②明确有取消费；
+    // ③上游没回 cancel_fee（cancel_fee_known=false）——这不等于免费，
+    //   说「免费」是错的，只能说以实际账单为准。
+    if (result.alreadyCancelled) {
+      ergen_toast.showTextToast('该单此前已取消，本次未重复取消');
+    } else if (result.hasFee) {
+      ergen_toast.showTextToast(
+        '已取消，产生取消费 ¥${_formatCancelFee(result.cancelFee!)}',
+      );
+    } else if (!result.cancelFeeKnown) {
+      ergen_toast.showTextToast('已取消，取消费用以实际账单为准');
+    } else {
+      ergen_toast.showTextToast('已取消');
+    }
+
+    // 局部更新所有分组里的这一单：按 id 找、找不到就跳过，天然幂等。
+    // 走 applyRealtimeUpdate 而不是按下标赋值，和 Realtime 推送共用一条路径，
+    // 不会出现「推送先一步移除后按下标越界/覆盖别人」的问题。
+    logic.applyOrderStatusChanged(mealDeliveryOrder.id, result.status);
+  }
+}
+
+/// 取消费用的展示格式：整数不带小数（2.0 → 2），否则保留两位。
+String _formatCancelFee(double fee) {
+  return fee == fee.roundToDouble()
+      ? fee.toStringAsFixed(0)
+      : fee.toStringAsFixed(2);
+}
+
+/// 弹窗里用户选中的取消请求（原因必填、备注选填）。
+class _CancelDeliveryRequest {
+  const _CancelDeliveryRequest({required this.reason, this.cancelMsg});
+
+  final DeliveryCancelReason reason;
+  final String? cancelMsg;
+}
+
+/// 「取消配送」原因选择弹窗。
+///
+/// 服务端 reason 必填且只认 [DeliveryCancelReason] 里的 8 个 key，所以用
+/// 单选列表而不是下拉：选项带说明文字，商家不用猜「其他」该填什么。
+class _CancelDeliveryDialog extends StatefulWidget {
+  const _CancelDeliveryDialog();
+
+  @override
+  State<_CancelDeliveryDialog> createState() => _CancelDeliveryDialogState();
+}
+
+class _CancelDeliveryDialogState extends State<_CancelDeliveryDialog> {
+  final TextEditingController _msgController = TextEditingController();
+  DeliveryCancelReason? _reason;
+
+  @override
+  void dispose() {
+    _msgController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final DeliveryCancelReason? reason = _reason;
+    if (reason == null) {
+      ergen_toast.showTextToast('请先选择取消原因');
+      return;
+    }
+    // 不弹二次确认：原因+备注本身就是确认动作，再叠一层只会让商家多点一次
+    final String msg = _msgController.text.trim();
+    Navigator.of(context).pop(
+      _CancelDeliveryRequest(
+        reason: reason,
+        cancelMsg: msg.isEmpty ? null : msg,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ErgenDialogCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('取消配送', style: ErgenType.headlineSm),
+          const SizedBox(height: ErgenSpacing.xs),
+          Text(
+            '骑手若已接单，取消可能产生违约取消费。',
+            style: ErgenType.bodySmall.copyWith(
+              color: ErgenColors.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: ErgenSpacing.md),
+          // 8 条原因加输入框在多数手机上放不下，固定最大高度让列表自己滚动：
+          // 弹窗不会顶出屏幕，底部按钮也不会被挤走
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 268),
+            child: SingleChildScrollView(
+              child: Column(
+                children: <Widget>[
+                  for (final DeliveryCancelReason reason
+                      in DeliveryCancelReason.values)
+                    _buildReasonOption(reason),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: ErgenSpacing.sm),
+          ErgenTextField(
+            controller: _msgController,
+            label: '备注（选填）',
+            hintText: '例如：联系不上顾客',
+            maxLines: 2,
+          ),
+          const SizedBox(height: ErgenSpacing.lg),
+          Row(
+            children: [
+              Expanded(
+                child: ErgenButton(
+                  label: '再想想',
+                  variant: ErgenButtonVariant.secondary,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ),
+              const SizedBox(width: ErgenSpacing.sm),
+              Expanded(
+                child: ErgenButton(
+                  label: '确认取消',
+                  variant: ErgenButtonVariant.danger,
+                  onPressed: _submit,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReasonOption(DeliveryCancelReason reason) {
+    final bool selected = _reason == reason;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ErgenSpacing.xs),
+      child: InkWell(
+        onTap: () => setState(() => _reason = reason),
+        borderRadius: BorderRadius.circular(ErgenRadius.input),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ErgenSpacing.sm,
+            vertical: ErgenSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            color: selected
+                ? ErgenColors.brandSoftLight
+                : ErgenColors.surfaceMuted,
+            borderRadius: BorderRadius.circular(ErgenRadius.input),
+            border: Border.all(
+              color: selected ? ErgenColors.brandLime : Colors.transparent,
+              width: ErgenSize.borderThin,
+            ),
+          ),
+          child: Row(
+            children: [
+              // 自绘单选圈，避免 Material Radio 默认主题和 ERGEN 卡片对不上
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? ErgenColors.brandLime : Colors.transparent,
+                  border: Border.all(
+                    color: selected
+                        ? ErgenColors.brandLime
+                        : ErgenColors.borderStrong,
+                    width: ErgenSize.borderThin,
+                  ),
+                ),
+                child: selected
+                    ? const Icon(
+                        Icons.check,
+                        size: 12,
+                        color: ErgenColors.brandOnLime,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: ErgenSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      reason.label,
+                      style: ErgenType.labelMd.copyWith(
+                        color: ErgenColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      reason.hint,
+                      style: ErgenType.caption.copyWith(
+                        color: ErgenColors.inkTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
