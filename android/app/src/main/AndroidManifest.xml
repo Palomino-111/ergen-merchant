@@ -50,6 +50,19 @@
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- 拨号器可见性：targetSdk 35（Android 11+）下，没在 <queries> 里声明的应用
+             会被包可见性机制隐藏。url_launcher 的 canLaunchUrl(tel:) 底层是
+             PackageManager.resolveActivity(Intent.ACTION_VIEW, tel:)，查不到拨号器就
+             恒返回 false，表现就是点「联系客户」只弹「发生异常，请手动拨打」。
+             VIEW+tel 对应 canLaunchUrl 实际发起的 intent；DIAL+tel 给系统拨号入口用。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />

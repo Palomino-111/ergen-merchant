@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:zheergen_merchant_end/common/easy_refresh/ergen_refresh.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/meal_delivery_order_controller/meal_delivery_order_list_controller.dart';
 import 'package:zheergen_merchant_end/common/models/delivery_status.dart';
@@ -452,13 +451,18 @@ class PlanStatefulWidget extends State<PlanPage>
   }
 
   Future<void> _callCustomer(MealDeliveryOrder mealDeliveryOrder) async {
-    final Uri tel = Uri(scheme: 'tel', path: mealDeliveryOrder.phone);
-    final bool hasCallSupport = await canLaunchUrl(tel);
-    if (!hasCallSupport) {
-      ergen_toast.showTextToast('发生异常，请手动拨打');
+    // 模型里 phone 声明成非空 String，但 fromJson 是 dynamic 直接赋值，
+    // 服务端返回 null 时会漏到运行时，所以这里按可空处理。
+    final String? phone = mealDeliveryOrder.phone;
+    if (phone == null || phone.isEmpty) {
+      ergen_toast.showTextToast('该订单没有联系电话');
       return;
     }
-    makePhoneCall(mealDeliveryOrder.phone);
+    // 不要用 canLaunchUrl 兜底：Android 11+ 包可见性下它可能误报 false，
+    // 真正拉起拨号盘的是 launchUrl（startActivity 不受可见性限制）。
+    if (!await makePhoneCall(phone)) {
+      ergen_toast.showTextToast('无法打开拨号，请手动拨打 $phone');
+    }
   }
 
   /**

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
 import 'package:zheergen_merchant_end/common/theme/app_size.dart';
 import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
@@ -180,18 +179,12 @@ class AboutZheergenPage extends StatelessWidget {
     );
   }
 
-  void _callCustomerService(BuildContext context) {
-    canLaunchUrl(
-      Uri(
-        scheme: 'tel',
-        path: AboutZheergenState.customerServiceTelephoneNumbers,
-      ),
-    ).then((bool hasCallSupport) {
-      if (!hasCallSupport) {
-        ergen_toast.showTextToast('发生异常，请手动拨打');
-        return;
-      }
-      makePhoneCall(AboutZheergenState.customerServiceTelephoneNumbers);
-    });
+  Future<void> _callCustomerService(BuildContext context) async {
+    final String phone = AboutZheergenState.customerServiceTelephoneNumbers;
+    // 不要用 canLaunchUrl 前置判断：Android 11+ 包可见性下它可能误报 false，
+    // 真正拉起拨号盘的是 launchUrl（startActivity 不受可见性限制）。
+    if (!await makePhoneCall(phone)) {
+      ergen_toast.showTextToast('无法打开拨号，请手动拨打 $phone');
+    }
   }
 }

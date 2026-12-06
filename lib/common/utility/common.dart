@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:url_launcher/url_launcher.dart';
 
 double? parseDouble(dynamic value) {
@@ -25,11 +26,19 @@ bool isValidPassword(String password) {
   return new RegExp(r'^(?=.*[A-Za-z])(?=.*\d)[\S ]{8,32}$').hasMatch(password);
 }
 
-Future<void> makePhoneCall(String phoneNumber) async {
-  await launchUrl(
-    Uri(
-      scheme: 'tel',
-      path: phoneNumber,
-    ),
-  );
+/// 调起系统拨号盘。
+///
+/// 不要先用 `canLaunchUrl` 判断：targetSdk 35（Android 11+）的包可见性会让它在
+/// 清单没声明 tel 查询时恒为 false（见 android/app/src/main/AndroidManifest.xml），
+/// 而真正的 startActivity 不受可见性限制。这里直接尝试拉起，失败返回 false。
+Future<bool> makePhoneCall(String phoneNumber) async {
+  final String number = phoneNumber.trim();
+  if (number.isEmpty) {
+    return false;
+  }
+  try {
+    return await launchUrl(Uri(scheme: 'tel', path: number));
+  } on PlatformException {
+    return false;
+  }
 }
