@@ -42,6 +42,9 @@ class _DebugHttpOverrides extends HttpOverrides {
 }
 
 Future<void> main() async {
+  // 配置不对就当场退出，别等到请求超时才让人去猜连的是哪个库。
+  Env.validate();
+  print('[ENV] ${Env.env} → ${Env.supabaseUrl}');
   if (Env.httpProxy.isNotEmpty) {
     print('使用调试代理: ${Env.httpProxy}');
     HttpOverrides.global = _DebugHttpOverrides(Env.httpProxy);

@@ -167,7 +167,8 @@ jobs:
           # 而且 --split-per-abi 会把 versionCode 乘以 ABI 系数，破坏版本可比性。
           flutter build apk --release \
             --build-name="${{ steps.ver.outputs.version }}" \
-            --build-number="${{ steps.ver.outputs.code }}"
+            --build-number="${{ steps.ver.outputs.code }}" \
+            --dart-define=ENV=prod
 
       # ---------------------------------------------------------------------
       # 上传：两个对象都是**私有**的，发出去的是一条 7 天有效的签名链接。
