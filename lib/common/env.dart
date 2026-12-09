@@ -23,9 +23,12 @@ class Env {
   static const String _prodUrl = 'http://43.142.126.223:8000/';
   static const String _prodKey = 'sb_publishable_jC8wWSAXnlNVIJrbYTgO_2_aZH_mQzB';
 
-  // ── 测试环境：等后端给出地址后替换下面两行 ──────────────────────────────
-  static const String _testUrl = 'https://test-placeholder.example.com/';
-  static const String _testKey = 'sb_publishable_test_placeholder';
+  // ── 测试环境：与生产同一台机器，不同端口 ────────────────────────────────
+  static const String _testUrl = 'http://43.142.126.223:9000/';
+
+  /// 后端确认测试库与生产库用同一个 publishable key（「其他不变」）；
+  /// 哪天两边分库分 key，这里直接换成测试库自己的值即可。
+  static const String _testKey = _prodKey;
 
   /// Supabase 项目 URL（PostgREST 接口基址）
   static String get supabaseUrl => isProd ? _prodUrl : _testUrl;
@@ -39,14 +42,11 @@ class Env {
   ///
   /// 用 throw 而不是 assert —— assert 在 release 包里会被裁掉，等于没检查。
   static void validate() {
-    if (!isProd && _testUrl.contains('placeholder')) {
-      throw StateError(
-        '测试环境尚未配置：把后端提供的测试地址/Key 填进 lib/common/env.dart 的 _testUrl、_testKey。\n'
-        '本地临时连生产：--dart-define=ENV=prod',
-      );
+    if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) {
+      throw StateError('环境配置缺失：ENV=$env 的 Supabase 地址或 key 为空');
     }
-    if (isProd && (_prodUrl.contains('test') || _prodUrl.contains('placeholder'))) {
-      throw StateError('生产包连到了测试地址：$_prodUrl');
+    if (_testUrl == _prodUrl) {
+      throw StateError('测试环境与生产环境配成了同一个地址：$_testUrl');
     }
   }
 
