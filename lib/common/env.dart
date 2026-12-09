@@ -26,9 +26,10 @@ class Env {
   // ── 测试环境：与生产同一台机器，不同端口 ────────────────────────────────
   static const String _testUrl = 'http://43.142.126.223:9000/';
 
-  /// 后端确认测试库与生产库用同一个 publishable key（「其他不变」）；
-  /// 哪天两边分库分 key，这里直接换成测试库自己的值即可。
-  static const String _testKey = _prodKey;
+  /// 9000 这套是老版本 Supabase，**只认老格式 anon key（eyJ 开头的 JWT）**，
+  /// 不认新格式 `sb_publishable_...`（拿新 key 打过去是 401）。
+  /// 这串 key 后端给了之后填这里；和 8000 的 key 不能混用。
+  static const String _testKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzk2Nzg4MDkwLCJleHAiOjE5NTQ0NjgwOTB9.rf9pqECB2GTucL5wGvMpGPkVjniEeoOH3XffXoRON10';
 
   /// Supabase 项目 URL（PostgREST 接口基址）
   static String get supabaseUrl => isProd ? _prodUrl : _testUrl;
@@ -43,7 +44,10 @@ class Env {
   /// 用 throw 而不是 assert —— assert 在 release 包里会被裁掉，等于没检查。
   static void validate() {
     if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) {
-      throw StateError('环境配置缺失：ENV=$env 的 Supabase 地址或 key 为空');
+      throw StateError(
+        '环境配置缺失（ENV=$env）：把 9000 这套的 anon key 填进 lib/common/env.dart 的 _testKey。\n'
+        '本地临时连生产：--dart-define=ENV=prod',
+      );
     }
     if (_testUrl == _prodUrl) {
       throw StateError('测试环境与生产环境配成了同一个地址：$_testUrl');
