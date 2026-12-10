@@ -19,17 +19,16 @@ class Env {
 
   static bool get isProd => env == 'prod';
 
-  // ── 正式环境：自部署服务器 ──────────────────────────────────────────────
-  static const String _prodUrl = 'http://43.142.126.223:8000/';
-  static const String _prodKey = 'sb_publishable_jC8wWSAXnlNVIJrbYTgO_2_aZH_mQzB';
-
-  // ── 测试环境：与生产同一台机器，不同端口 ────────────────────────────────
-  static const String _testUrl = 'http://43.142.126.223:9000/';
+  // ── 正式环境：9000（新建实例）──────────────────────────────────────────
+  static const String _prodUrl = 'http://43.142.126.223:9000/';
 
   /// 9000 这套是老版本 Supabase，**只认老格式 anon key（eyJ 开头的 JWT）**，
   /// 不认新格式 `sb_publishable_...`（拿新 key 打过去是 401）。
-  /// 这串 key 后端给了之后填这里；和 8000 的 key 不能混用。
-  static const String _testKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzk2Nzg4MDkwLCJleHAiOjE5NTQ0NjgwOTB9.rf9pqECB2GTucL5wGvMpGPkVjniEeoOH3XffXoRON10';
+  static const String _prodKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzk2Nzg4MDkwLCJleHAiOjE5NTQ0NjgwOTB9.rf9pqECB2GTucL5wGvMpGPkVjniEeoOH3XffXoRON10';
+
+  // ── 测试环境：8000（原有实例）──────────────────────────────────────────
+  static const String _testUrl = 'http://43.142.126.223:8000/';
+  static const String _testKey = 'sb_publishable_jC8wWSAXnlNVIJrbYTgO_2_aZH_mQzB';
 
   /// Supabase 项目 URL（PostgREST 接口基址）
   static String get supabaseUrl => isProd ? _prodUrl : _testUrl;
@@ -45,8 +44,8 @@ class Env {
   static void validate() {
     if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) {
       throw StateError(
-        '环境配置缺失（ENV=$env）：把 9000 这套的 anon key 填进 lib/common/env.dart 的 _testKey。\n'
-        '本地临时连生产：--dart-define=ENV=prod',
+        '环境配置缺失（ENV=$env）：检查 lib/common/env.dart 里 _${isProd ? 'prod' : 'test'}Url / _${isProd ? 'prod' : 'test'}Key。\n'
+        '当前指向：$supabaseUrl',
       );
     }
     if (_testUrl == _prodUrl) {
