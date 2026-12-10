@@ -275,12 +275,17 @@ class TpnsService {
       HapticFeedback.heavyImpact();
       SystemSound.play(SystemSoundType.alert);
 
+      // 标题/正文一律以服务端下发的为准：备餐提醒、新订单提醒各发各的文案。
+      // 兜底文案必须是中性的「新订单提醒」——以前写死「该备餐了」，
+      // 新订单推送一旦缺字段就会显示成备餐提醒，商家分不清是什么事。
       final title = (msg['title'] as String?)?.trim().isNotEmpty == true
           ? msg['title'] as String
-          : '该备餐了';
-      final body = (msg['body'] as String?)?.trim().isNotEmpty == true
+          : '新订单提醒';
+      // 注意：TPNS Android 回调里正文在 content（不是 body），
+      // 所以这里判断和取值都必须用 content。
+      final body = (msg['content'] as String?)?.trim().isNotEmpty == true
           ? msg['content'] as String
-          : '有新订单需要备餐';
+          : '有新订单，请及时查看';
       final orderId = _extractOrderId(msg);
 
       BotToast.showNotification(
