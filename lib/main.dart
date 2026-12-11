@@ -134,7 +134,7 @@ Future<void> initSupabase() async {
   // 初始化Supabase（地址与 key 可以用 --dart-define 覆盖，见 common/env.dart）
   await Supabase.initialize(
     url: Env.supabaseUrl,
-    anonKey: Env.supabaseAnonKey,
+    publishableKey: Env.supabaseAnonKey,
   );
   // 执行那些依赖supabase初始化的操作
   AccountController.to.listenToAuthChanges();

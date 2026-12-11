@@ -38,6 +38,20 @@ class Env {
   /// 字段名沿用 `supabaseAnonKey` 是历史原因，值已经是 `sb_publishable_...`。
   static String get supabaseAnonKey => isProd ? _prodKey : _testKey;
 
+  /// 「关于」页展示用的环境名。
+  static String get envLabel => isProd ? '正式' : '测试';
+
+  /// 「关于」页展示用的实例地址（`host:port`，默认端口不显示）。
+  ///
+  /// 测试同学拿到包靠这一行自证连的是哪套库 —— 8000 和 9000 在同一台机器上，
+  /// 光看"测试/正式"两个字不够，端口才是硬证据。
+  static String get envEndpoint {
+    final Uri uri = Uri.parse(supabaseUrl);
+    final int port = uri.port;
+    final String suffix = (port == 80 || port == 443) ? '' : ':$port';
+    return '${uri.host}$suffix';
+  }
+
   /// 启动时调用：配置有问题立刻抛错，不要等到请求超时才发现连错了库。
   ///
   /// 用 throw 而不是 assert —— assert 在 release 包里会被裁掉，等于没检查。

@@ -13,7 +13,10 @@
 |---|---|
 | `ENV` 编译参数，默认 `test` | `lib/common/env.dart` |
 | 启动校验 + 打印当前环境 | `lib/main.dart` |
+| 校验 key 与实例配对（`eyJ` ↔ 9000、`sb_publishable_` ↔ 8000） | `Env.validate()` |
+| 「关于折耳根」页显示 `当前环境：测试/正式 · host:port` | `lib/page/about_zheergen/view.dart` |
 | CI 显式传 `--dart-define=ENV=prod` | `.github/workflows/weekly-release.yml` |
+| 用户端同步（含正式包拒绝 `SUPABASE_URL` 覆盖） | `ergen-mobile-flutter` 的 `lib/core/config/env.dart` |
 
 ```bash
 flutter run                                  # test（默认）

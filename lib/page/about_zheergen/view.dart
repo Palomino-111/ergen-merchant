@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:zheergen_merchant_end/common/env.dart';
 import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
 import 'package:zheergen_merchant_end/common/theme/app_size.dart';
 import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
@@ -136,6 +137,27 @@ class AboutZheergenPage extends StatelessWidget {
             () => Text(
               '当前版本 ${state.packageInfo.value?.version ?? '—'}',
               style: ErgenType.caption.copyWith(color: ErgenColors.inkTertiary),
+            ),
+          ),
+          const SizedBox(height: ErgenSpacing.xs),
+          // 环境标识：测试同学拿到包先看这行，自证连的是测试库还是正式库。
+          // 正式用中性灰，测试用警示色 —— 颜色比文字更快被看到。
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: Env.isProd
+                  ? ErgenColors.surfaceMuted
+                  : ErgenColors.warningSoft,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '当前环境：${Env.envLabel} · ${Env.envEndpoint}',
+              style: ErgenType.caption.copyWith(
+                color: Env.isProd
+                    ? ErgenColors.inkSecondary
+                    : ErgenColors.warning,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
