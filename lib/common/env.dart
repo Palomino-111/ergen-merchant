@@ -51,6 +51,18 @@ class Env {
     if (_testUrl == _prodUrl) {
       throw StateError('测试环境与生产环境配成了同一个地址：$_testUrl');
     }
+
+    // 地址与 key 必须成对。8000 只认 `sb_publishable_...`，9000（老版本 Supabase）
+    // 只认 `eyJ` 开头的 JWT；配反了的报错是 401 或登录失败，出现得晚又难猜，
+    // 所以这里启动就拦。这也等于拦住了「两套地址对调回来」这类手误。
+    final String expectedPrefix = isProd ? 'eyJ' : 'sb_publishable_';
+    if (!supabaseAnonKey.startsWith(expectedPrefix)) {
+      throw StateError(
+        'ENV=$env 应配 ${isProd ? '9000 的 eyJ 格式 anon key' : '8000 的 sb_publishable_ key'}，'
+        '实际以「${supabaseAnonKey.length <= 12 ? supabaseAnonKey : '${supabaseAnonKey.substring(0, 12)}…'}」开头。\n'
+        '当前指向：$supabaseUrl',
+      );
+    }
   }
 
   /// 调试用的 HTTP 代理（`host:port`，留空表示直连）
