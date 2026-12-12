@@ -11,7 +11,9 @@ import 'package:zheergen_merchant_end/page/merchant/view.dart';
 import '../../../common/getx/controller/account_controller.dart';
 import '../../about_zheergen/view.dart';
 import '../../account_information/view.dart';
+import '../../dish_publish/view.dart';
 import '../../login_with_sms_verification_code/view.dart';
+import '../../recipe/list/view.dart';
 import '../../web_view/view.dart';
 import 'logic.dart';
 
@@ -80,6 +82,16 @@ class MyPage extends StatelessWidget {
             label: '店铺信息',
             value: MerchantController.to.merchant.value?.name,
             onTap: () => Get.to(MerchantPage()),
+          ),
+          ErgenListRow(
+            icon: 'restaurant_menu',
+            label: '菜品上架',
+            onTap: () => Get.to(DishPublishPage()),
+          ),
+          ErgenListRow(
+            icon: 'menu_book',
+            label: '食谱',
+            onTap: () => Get.to(RecipeListPage()),
           ),
         ],
       ),
