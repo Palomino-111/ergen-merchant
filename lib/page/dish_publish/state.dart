@@ -38,7 +38,7 @@ class IngredientDraft {
 
   final String ingredientId;
 
-  /// 展示用的英文原名（`canonical_name`）。
+  /// 展示用的名称（优先中文名，没有则回退英文原名）。
   final String name;
 
   /// 比例，0~1。

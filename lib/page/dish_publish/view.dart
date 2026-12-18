@@ -175,7 +175,7 @@ class DishPublishPage extends StatelessWidget {
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: ErgenSpacing.md),
               child: Text(
-                '还没有配料。点右上角「添加配料」，搜英文名（tomato / egg / rice）选中后填比例。',
+                '还没有配料。点右上角「添加配料」，搜配料名（如：番茄 / 鸡蛋）选中后填比例。',
                 style: ErgenType.bodySmall
                     .copyWith(color: ErgenColors.inkTertiary),
               ),
@@ -449,7 +449,7 @@ class _AddIngredientDialogState extends State<_AddIngredientDialog> {
     Navigator.of(context).pop(
       IngredientDraft(
         ingredientId: picked.id,
-        name: picked.canonicalName,
+        name: picked.displayName,
         ratio: percent / 100,
         isSeasoning: _isSeasoning,
       ),
@@ -469,7 +469,7 @@ class _AddIngredientDialogState extends State<_AddIngredientDialog> {
             ErgenTextField(
               controller: _searchController,
               label: '搜配料',
-              hintText: '英文名，例如 tomato / egg / rice',
+              hintText: '搜配料名，例如：番茄 / 鸡蛋 / 牛肉',
               autofocus: true,
               onChanged: _onKeywordChanged,
             ),
@@ -568,8 +568,8 @@ class _AddIngredientDialogState extends State<_AddIngredientDialog> {
           alignment: Alignment.centerLeft,
           child: Text(
             _searchController.text.trim().isEmpty
-                ? '配料库里只有英文名，搜 tomato 试试'
-                : '没搜到，换个英文关键词',
+                ? '输入配料名搜一下，例如：番茄 / 鸡蛋'
+                : '没搜到，换个关键词试试',
             style: ErgenType.bodySmall.copyWith(color: ErgenColors.inkTertiary),
           ),
         ),
@@ -604,7 +604,7 @@ class _AddIngredientDialogState extends State<_AddIngredientDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          item.canonicalName,
+                          item.displayName,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: ErgenType.bodySmall.copyWith(
