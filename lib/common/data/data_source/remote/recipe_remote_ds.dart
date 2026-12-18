@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+
 import '../../../../main.dart';
 
 /// 一天有多少毫秒。`meal.start_time` 用「从 0 开始的毫秒偏移」同时表达
@@ -130,6 +132,9 @@ class RecipeRemoteDs {
   }
 
   /// 建一个食谱：4 层顺序写，返回 `recipe.id`。
+  ///
+  /// 新食谱默认未上架：`recipe` 和 `recipe_sku` 的 `is_available` 都是 false，
+  /// 商家在列表里手动上架后顾客才能看到、购买。
   Future<String> createRecipe({
     required String merchantId,
     required String name,
@@ -154,7 +159,7 @@ class RecipeRemoteDs {
           'suitable_for': <dynamic>[],
           'not_suitable_for': <dynamic>[],
           'parameters': <String, dynamic>{},
-          'is_available': true,
+          'is_available': false,
         })
         .select('id')
         .single();
@@ -174,7 +179,7 @@ class RecipeRemoteDs {
           'price': price,
           'stock': 100,
           'sort_order': 0,
-          'is_available': true,
+          'is_available': false,
         })
         .select('id')
         .single();
@@ -205,6 +210,227 @@ class RecipeRemoteDs {
     }
 
     return recipeId;
+  }
+
+  /// 批量把本店的食谱及其售卖档置为上架 / 下架（`is_available`）。
+  ///
+  /// 只改 [recipeIds] 里的食谱，并带上 `merchant_id` 限制；更新后核对行数，
+  /// 少改了（权限不足 / 不属于本店）就抛 [StateError]，不静默当成功。
+  ///
+  /// 上下架分两步写，没有跨表事务：
+  /// - 上架时先改售卖档、最后改食谱，中途失败顾客也看不到；
+  /// - 下架时先改食谱、最后改售卖档，中途失败顾客也看不到。
+  Future<void> setRecipesAvailable({
+    required String merchantId,
+    required List<String> recipeIds,
+    required bool available,
+  }) async {
+    if (recipeIds.isEmpty) return;
+
+    Future<void> updateSkus() async {
+      final List<dynamic> skuRows = await supabase
+          .from('recipe_sku')
+          .select('id')
+          .inFilter('recipe_id', recipeIds);
+      final List<String> skuIds = skuRows
+          .map((dynamic e) => (e as Map<String, dynamic>)['id'] as String)
+          .toList();
+      if (skuIds.isEmpty) {
+        throw StateError('这些食谱还没有可售的售卖档，请稍后再试');
+      }
+      final List<dynamic> updatedSkus = await supabase
+          .from('recipe_sku')
+          .update(<String, dynamic>{'is_available': available})
+          .inFilter('id', skuIds)
+          .select('id');
+      if (updatedSkus.length != skuIds.length) {
+        throw StateError(available ? '食谱的售卖档没有全部上架，请重试' : '食谱的售卖档没有全部下架，请重试');
+      }
+    }
+
+    Future<void> updateRecipes() async {
+      final List<dynamic> updated = await supabase
+          .from('recipe')
+          .update(<String, dynamic>{'is_available': available})
+          .inFilter('id', recipeIds)
+          .eq('merchant_id', merchantId)
+          .select('id');
+      if (updated.length != recipeIds.length) {
+        throw StateError('食谱不存在、不属于当前店铺，或没有修改权限');
+      }
+    }
+
+    if (available) {
+      await updateSkus();
+      await updateRecipes();
+    } else {
+      await updateRecipes();
+      await updateSkus();
+    }
+  }
+
+  /// 彻底删除一个「未上架」的食谱，连同售卖档、餐次、规格等子数据。
+  ///
+  /// 已上架的不能直接删：界面会禁用删除按钮，这里再兜底要求先下架。
+  /// 有历史订单（`recipe_order`）或配送记录（`meal_delivery_order`）的食谱
+  /// 不删，抛 [StateError] 告诉商家只能保持下架。
+  ///
+  /// 不假设数据库一定配置了 ON DELETE CASCADE：先尝试只删主表（配了级联就是
+  /// 一步原子删除）；被外键拦住时再按「叶子 → 根」手工清理子表。手工清理前
+  /// 先核对有没有历史订单 / 配送记录；查询本身失败也按有历史处理，宁可不删。
+  Future<void> deleteUnlistedRecipe({
+    required String merchantId,
+    required String recipeId,
+  }) async {
+    final Map<String, dynamic>? recipe = await supabase
+        .from('recipe')
+        .select('id, is_available')
+        .eq('id', recipeId)
+        .eq('merchant_id', merchantId)
+        .maybeSingle();
+    if (recipe == null) {
+      throw StateError('食谱不存在，或不属于当前店铺');
+    }
+    if (recipe['is_available'] == true) {
+      throw StateError('已上架的食谱需先下架后才能删除');
+    }
+
+    // 1. 先尝试只删主表：数据库若配置了级联删除，这一步就是原子的。
+    try {
+      final List<dynamic> deleted = await supabase
+          .from('recipe')
+          .delete()
+          .eq('id', recipeId)
+          .eq('merchant_id', merchantId)
+          .eq('is_available', false)
+          .select('id');
+      if (deleted.isEmpty) {
+        throw StateError('食谱没有删除成功，可能没有删除权限');
+      }
+      return;
+    } on PostgrestException catch (e) {
+      if (e.code != '23503') rethrow;
+      final String ref = '${e.message} ${e.details} ${e.hint}';
+      if (ref.contains('recipe_order') || ref.contains('meal_delivery_order')) {
+        throw StateError('这个食谱有历史订单或配送记录，不能删除，只能保持下架');
+      }
+      // 只是子表没配级联：走下面的手工清理。
+    }
+
+    // 先查清楚子数据 id；meal 用于核对配送记录，避免删到一半被外键拦住。
+    final List<dynamic> skuRows = await supabase
+        .from('recipe_sku')
+        .select('id')
+        .eq('recipe_id', recipeId);
+    final List<String> skuIds = skuRows
+        .map((dynamic e) => (e as Map<String, dynamic>)['id'] as String)
+        .toList();
+    final List<dynamic> mealRows = skuIds.isEmpty
+        ? <dynamic>[]
+        : await supabase
+            .from('meal')
+            .select('id')
+            .inFilter('recipe_sku_id', skuIds);
+    final List<String> mealIds = mealRows
+        .map((dynamic e) => (e as Map<String, dynamic>)['id'] as String)
+        .toList();
+
+    final bool hasHistory = await _hasRecipeHistory(
+      merchantId: merchantId,
+      skuIds: skuIds,
+      mealIds: mealIds,
+    );
+    if (hasHistory) {
+      throw StateError('这个食谱有历史订单或配送记录，不能删除，只能保持下架');
+    }
+
+    // 2. 从叶子往根删：meal_dish → meal；规格选项 → 规格；售卖档 → 主表。
+    if (mealIds.isNotEmpty) {
+      await supabase.from('meal_dish').delete().inFilter('meal_id', mealIds);
+      await supabase.from('meal').delete().inFilter('id', mealIds);
+    }
+
+    final List<dynamic> specRows = await supabase
+        .from('recipe_specification')
+        .select('id')
+        .eq('recipe_id', recipeId);
+    final List<String> specIds = specRows
+        .map((dynamic e) => (e as Map<String, dynamic>)['id'] as String)
+        .toList();
+    if (specIds.isNotEmpty) {
+      final List<dynamic> optionRows = await supabase
+          .from('recipe_specification_option')
+          .select('id')
+          .inFilter('recipe_specification_id', specIds);
+      final List<String> optionIds = optionRows
+          .map((dynamic e) => (e as Map<String, dynamic>)['id'] as String)
+          .toList();
+      if (optionIds.isNotEmpty) {
+        await supabase
+            .from('recipe_sku_specification')
+            .delete()
+            .inFilter('specification_option_id', optionIds);
+      }
+      await supabase
+          .from('recipe_specification_option')
+          .delete()
+          .inFilter('recipe_specification_id', specIds);
+      await supabase
+          .from('recipe_specification')
+          .delete()
+          .eq('recipe_id', recipeId);
+    }
+
+    if (skuIds.isNotEmpty) {
+      await supabase
+          .from('recipe_sku_specification')
+          .delete()
+          .inFilter('sku_id', skuIds);
+      await supabase.from('recipe_sku').delete().inFilter('id', skuIds);
+    }
+
+    final List<dynamic> deleted = await supabase
+        .from('recipe')
+        .delete()
+        .eq('id', recipeId)
+        .eq('merchant_id', merchantId)
+        .eq('is_available', false)
+        .select('id');
+    if (deleted.isEmpty) {
+      throw StateError('食谱没有删除成功，可能没有删除权限');
+    }
+  }
+
+  /// 查这个食谱是否还被订单 / 配送记录引用。
+  ///
+  /// 查询报错（例如没权限看订单表）时也按「有历史」处理，宁可保留数据也不硬删。
+  Future<bool> _hasRecipeHistory({
+    required String merchantId,
+    required List<String> skuIds,
+    required List<String> mealIds,
+  }) async {
+    try {
+      if (skuIds.isNotEmpty) {
+        final List<dynamic> orders = await supabase
+            .from('recipe_order')
+            .select('id')
+            .inFilter('recipe_sku_id', skuIds)
+            .limit(1);
+        if (orders.isNotEmpty) return true;
+      }
+      if (mealIds.isNotEmpty) {
+        final List<dynamic> deliveries = await supabase
+            .from('meal_delivery_order')
+            .select('id')
+            .eq('merchant_id', merchantId)
+            .inFilter('meal_id', mealIds)
+            .limit(1);
+        if (deliveries.isNotEmpty) return true;
+      }
+      return false;
+    } on PostgrestException {
+      return true;
+    }
   }
 
   /// 从 `recipe_sku(meal(start_time))` 里算出「吃几天」。

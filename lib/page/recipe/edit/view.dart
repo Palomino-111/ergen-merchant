@@ -67,7 +67,7 @@ class RecipeEditPage extends StatelessWidget {
       bottomNavigationBar: ErgenBottomBar(
         child: Obx(
           () => ErgenButton(
-            label: '保存并上架',
+            label: '保存食谱',
             expand: true,
             isLoading: logic.state.submitting.value,
             onPressed: logic.submit,

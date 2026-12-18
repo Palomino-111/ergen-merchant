@@ -143,7 +143,7 @@ class RecipeEditLogic extends GetxController {
         plans: plans,
       );
       print('create recipe, ok, recipe_id=$recipeId, meals=${plans.length}');
-      showSuccessToast('食谱上架成功', subtitle: '顾客端刷新后能看到');
+      showSuccessToast('食谱已保存到「未上架」', subtitle: '去食谱列表手动上架后，顾客才能看到');
       Get.back();
     } on PostgrestException catch (e) {
       print('create recipe, postgrest, code=${e.code}, message=${e.message}, '
