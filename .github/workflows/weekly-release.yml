@@ -1,6 +1,6 @@
 # Weekly Android release: private server upload / seven-day signed link.
 # Manual builds never send Feishu. Scheduled builds notify only after upload succeeds.
-# Repository secrets: APK_SSH_HOST, APK_SSH_PRIVATE_KEY, APK_SSH_KNOWN_HOSTS, APK_SIGNING_SECRET.
+# Repository secrets: APK_SSH_HOST, APK_SSH_PRIVATE_KEY, APK_SSH_KNOWN_HOSTS, APK_UPLOAD_TOKEN, APK_SIGNING_SECRET.
 # Existing Feishu/Android signing secrets are unchanged.
 
 name: Android Weekly Release
@@ -46,6 +46,7 @@ jobs:
           APK_SSH_HOST: ${{ secrets.APK_SSH_HOST }}
           APK_SSH_PRIVATE_KEY: ${{ secrets.APK_SSH_PRIVATE_KEY }}
           APK_SSH_KNOWN_HOSTS: ${{ secrets.APK_SSH_KNOWN_HOSTS }}
+          APK_UPLOAD_TOKEN: ${{ secrets.APK_UPLOAD_TOKEN }}
           APK_SIGNING_SECRET: ${{ secrets.APK_SIGNING_SECRET }}
           FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
         run: |
@@ -54,6 +55,7 @@ jobs:
             : "${APK_SSH_HOST:?Missing APK_SSH_HOST}"
             : "${APK_SSH_PRIVATE_KEY:?Missing APK_SSH_PRIVATE_KEY}"
             : "${APK_SSH_KNOWN_HOSTS:?Missing APK_SSH_KNOWN_HOSTS}"
+            : "${APK_UPLOAD_TOKEN:?Missing APK_UPLOAD_TOKEN}"
             : "${APK_SIGNING_SECRET:?Missing APK_SIGNING_SECRET}"
           fi
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
@@ -112,12 +114,13 @@ jobs:
           APK_SSH_HOST: ${{ secrets.APK_SSH_HOST }}
           APK_SSH_PRIVATE_KEY: ${{ secrets.APK_SSH_PRIVATE_KEY }}
           APK_SSH_KNOWN_HOSTS: ${{ secrets.APK_SSH_KNOWN_HOSTS }}
+          APK_UPLOAD_TOKEN: ${{ secrets.APK_UPLOAD_TOKEN }}
           APK_SIGNING_SECRET: ${{ secrets.APK_SIGNING_SECRET }}
         run: |
           set -euo pipefail
           umask 077
           tmp="$(mktemp -d)"
-          trap 'rm -f -- "$tmp/id" "$tmp/known_hosts" "$tmp/probe" "$tmp/headers"; rmdir -- "$tmp"' EXIT
+          trap 'rm -f -- "$tmp/id" "$tmp/known_hosts" "$tmp/probe" "$tmp/headers" "$tmp"/chunk-*; rmdir -- "$tmp"' EXIT
           printf '%s\n' "$APK_SSH_PRIVATE_KEY" | tr -d '\r' > "$tmp/id"
           printf '%s\n' "$APK_SSH_KNOWN_HOSTS" | tr -d '\r' > "$tmp/known_hosts"
           key="$(printf '%s' "$APK_SIGNING_SECRET" | tr -d '\r\n')"
@@ -128,10 +131,27 @@ jobs:
           path="/$app/$name"
           sha="$(sha256sum -- "$APK" | cut -d ' ' -f1)"
           size="$(stat -c %s -- "$APK")"
+          token="$(printf '%s' "$APK_UPLOAD_TOKEN" | tr -d '\r\n')"
+          [[ "$token" =~ ^[a-f0-9]{64}$ ]]
+          split -b 8M -d -a 3 -- "$APK" "$tmp/chunk-"
+          chunks=("$tmp"/chunk-*)
+          count="${#chunks[@]}"
+          [[ "$count" -ge 1 && "$count" -le 128 ]]
+          upload_chunk() {
+            local c="$1" suffix part code
+            suffix="${c##*-}"
+            part="$app-${name%.apk}-$suffix.part"
+            code="$(curl -fsS --retry 3 --retry-delay 2 --retry-connrefused --connect-timeout 15 --max-time 240 --user "ergen-upload:$token" --upload-file "$c" -o /dev/null -w '%{http_code}' "https://download.zegai.cn/__ci_upload/$part")"
+            [[ "$code" == 201 || "$code" == 204 ]] || { echo "::error::Chunk $suffix upload HTTP $code"; return 1; }
+            printf 'Uploaded chunk %s/%s (HTTP %s)\n' "$suffix" "$count" "$code"
+          }
+          export app name token count
+          export -f upload_chunk
+          printf '%s\0' "${chunks[@]}" | xargs -0 -n 1 -P 2 bash -c 'set -euo pipefail; upload_chunk "$1"' _
           ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$tmp/known_hosts" -o HostKeyAlgorithms=ssh-ed25519 \
             -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            -i "$tmp/id" "ergen-ci@$APK_SSH_HOST" "publish $app $name $sha $size" < "$APK"
+            -i "$tmp/id" "ergen-ci@$APK_SSH_HOST" "assemble $app $name $sha $size $count" </dev/null
           expires="$(($(date +%s)+604800))"
           sig="$(printf '%s%s %s' "$expires" "$path" "$key" | openssl dgst -md5 -binary | openssl base64 -A | tr -- '+/' '-_' | tr -d '=')"
           base="https://download.zegai.cn$path"
