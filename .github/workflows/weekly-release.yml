@@ -1,196 +1,41 @@
-# Weekly Android release: private server upload / seven-day signed link.
-# Manual builds never send Feishu. Scheduled builds notify only after upload succeeds.
-# Repository secrets: APK_SSH_HOST, APK_SSH_PRIVATE_KEY, APK_SSH_KNOWN_HOSTS, APK_SIGNING_SECRET.
-# Existing Feishu/Android signing secrets are unchanged.
-
-name: Android Weekly Release
-
+name: HTTPS upload probe (no app build)
 on:
-  schedule:
-    # 每周五 08:30（北京时间）。timezone 是官方字段，别用 UTC 手算。
-    - cron: '30 8 * * 5'
-      timezone: 'Asia/Shanghai'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Build only (checked); uncheck to publish for private testing without Feishu.
+        description: Network probe only, no release
         type: boolean
         default: true
-
 permissions:
   contents: read
-
-concurrency:
-  group: merchant-weekly-release
-  cancel-in-progress: false
-
-env:
-  FLUTTER_VERSION: '3.27.4'
-  NDK_VERSION: 26.1.10909125                      # = Flutter 3.27.4 的 flutter.ndkVersion
-  COMPILE_SDK: 35                                 # = Flutter 3.27.4 的 flutter.compileSdkVersion
-  BUILD_TOOLS: 35.0.0
-  APK: build/app/outputs/flutter-apk/app-release.apk
-
-  # 手动触发默认只构建；定时任务恒为正式发布。
-  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
-
 jobs:
-  release:
+  probe:
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Check release configuration
+      - name: Verify protected HTTPS staging and throughput
         env:
-          APK_SSH_HOST: ${{ secrets.APK_SSH_HOST }}
-          APK_SSH_PRIVATE_KEY: ${{ secrets.APK_SSH_PRIVATE_KEY }}
-          APK_SSH_KNOWN_HOSTS: ${{ secrets.APK_SSH_KNOWN_HOSTS }}
-          APK_SIGNING_SECRET: ${{ secrets.APK_SIGNING_SECRET }}
-          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          APK_UPLOAD_TOKEN: ${{ secrets.APK_UPLOAD_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ "$DRY_RUN" != "true" ]]; then
-            : "${APK_SSH_HOST:?Missing APK_SSH_HOST}"
-            : "${APK_SSH_PRIVATE_KEY:?Missing APK_SSH_PRIVATE_KEY}"
-            : "${APK_SSH_KNOWN_HOSTS:?Missing APK_SSH_KNOWN_HOSTS}"
-            : "${APK_SIGNING_SECRET:?Missing APK_SIGNING_SECRET}"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            : "${FEISHU_WEBHOOK_URL:?Missing FEISHU_WEBHOOK_URL}"
-          fi
-          echo "Release configuration OK"
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      # v3 会去装 Android SDK 里已经被移除的旧 `tools` 包，直接报
-      # "Failed to find package 'tools'" 然后挂掉，必须 >= v4。
-      - uses: android-actions/setup-android@v4
-
-      # NDK 要装：`ndkVersion = flutter.ndkVersion` 指向 26.1.10909125，
-      # release 构建剥离 .so 符号时 AGP 会去找它。
-      - name: 安装 platform / build-tools / NDK
-        run: sdkmanager --install "platforms;android-${COMPILE_SDK}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK_VERSION}" >/dev/null
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - uses: gradle/actions/setup-gradle@v6
-
-      # ---------------------------------------------------------------------
-      # 版本号 = 构建日期，每周必然变化且单调递增，不需要人工提版本。
-      # ---------------------------------------------------------------------
-      - name: 计算版本号
-        id: ver
-        run: |
-          set -euo pipefail
-          CODE="$(TZ=Asia/Shanghai date +%Y%m%d)"
-          echo "version=0.0.${CODE:2}" >> "$GITHUB_OUTPUT"   # 0.0.260918
-          echo "code=${CODE}" >> "$GITHUB_OUTPUT"           # 20260918
-
-      - run: flutter pub get
-
-      - name: 构建 release APK
-        run: |
-          set -euo pipefail
-          # universal APK（不开 --split-per-abi）：一个链接覆盖所有机型；
-          # 而且 --split-per-abi 会把 versionCode 乘以 ABI 系数，破坏版本可比性。
-          flutter build apk --release \
-            --build-name="${{ steps.ver.outputs.version }}" \
-            --build-number="${{ steps.ver.outputs.code }}" \
-            --dart-define=ENV=prod
-
-      - name: Publish APK to download server
-        if: env.DRY_RUN != 'true'
-        env:
-          APK_SSH_HOST: ${{ secrets.APK_SSH_HOST }}
-          APK_SSH_PRIVATE_KEY: ${{ secrets.APK_SSH_PRIVATE_KEY }}
-          APK_SSH_KNOWN_HOSTS: ${{ secrets.APK_SSH_KNOWN_HOSTS }}
-          APK_SIGNING_SECRET: ${{ secrets.APK_SIGNING_SECRET }}
-        run: |
-          set -euo pipefail
-          umask 077
-          tmp="$(mktemp -d)"
-          trap 'rm -f -- "$tmp/id" "$tmp/known_hosts" "$tmp/probe" "$tmp/headers"; rmdir -- "$tmp"' EXIT
-          printf '%s\n' "$APK_SSH_PRIVATE_KEY" | tr -d '\r' > "$tmp/id"
-          printf '%s\n' "$APK_SSH_KNOWN_HOSTS" | tr -d '\r' > "$tmp/known_hosts"
-          key="$(printf '%s' "$APK_SIGNING_SECRET" | tr -d '\r\n')"
-          [[ "$key" =~ ^[a-f0-9]{64}$ ]]
-          test -s "$APK"
-          app="merchant"
-          name="zheergen-merchant-${{ steps.ver.outputs.version }}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.apk"
-          path="/$app/$name"
-          sha="$(sha256sum -- "$APK" | cut -d ' ' -f1)"
-          size="$(stat -c %s -- "$APK")"
-          ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$tmp/known_hosts" -o HostKeyAlgorithms=ssh-ed25519 \
-            -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            -i "$tmp/id" "ergen-ci@$APK_SSH_HOST" "publish $app $name $sha $size" < "$APK"
-          expires="$(($(date +%s)+604800))"
-          sig="$(printf '%s%s %s' "$expires" "$path" "$key" | openssl dgst -md5 -binary | openssl base64 -A | tr -- '+/' '-_' | tr -d '=')"
-          base="https://download.zegai.cn$path"
-          url="$base?md5=$sig&expires=$expires"
-          echo "::add-mask::$sig"
-          echo "::add-mask::$url"
-          code="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "$base")"
-          [[ "$code" == "403" ]] || { echo "::error::Unsigned download did not return 403 (HTTP $code)"; exit 1; }
-          code="$(curl -fsS --max-time 60 --range 0-0 --max-filesize 1 -D "$tmp/headers" -o "$tmp/probe" -w '%{http_code}' "$url")"
-          [[ "$code" == "206" ]] || { echo "::error::Signed range download did not return 206 (HTTP $code)"; exit 1; }
-          tr -d '\r' < "$tmp/headers" | grep -iFx "Content-Range: bytes 0-0/$size"
-          [[ "$(stat -c %s -- "$tmp/probe")" == "1" ]]
-          cmp -n 1 "$APK" "$tmp/probe"
-          printf 'SIGNED_URL=%s\nAPK_EXPIRES=%s\n' "$url" "$expires" >> "$GITHUB_ENV"
-          printf 'APK published and verified: %s (%s bytes, SHA256 %s)\n' "$path" "$size" "$sha"
-          printf '### APK published\n- File: %s\n- SHA256: %s\n' "$path" "$sha" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 通知飞书
-        if: success() && github.event_name == 'schedule'
-        env:
-          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
-          FEISHU_BOT_SECRET: ${{ secrets.FEISHU_BOT_SECRET }}
-        run: |
-          set -euo pipefail
-          : "${FEISHU_WEBHOOK_URL:?缺少 Secret FEISHU_WEBHOOK_URL}"
-
-          EXPIRES="$(TZ=Asia/Shanghai date -d "@$APK_EXPIRES" '+%m-%d %H:%M')"
-          TEXT="$(printf '%s\n' \
-            "🚀 折耳根商家端 App 测试版已发布" \
-            "版本：v${{ steps.ver.outputs.version }}（versionCode ${{ steps.ver.outputs.code }}）" \
-            "大小：$(du -h "$APK" | cut -f1)" \
-            "下载（有效期至 ${EXPIRES}，过期请看群里最新一条消息）：" \
-            "${SIGNED_URL}")"
-
-          PAYLOAD="$(jq -nc --arg t "$TEXT" '{msg_type:"text",content:{text:$t}}')"
-
-          # 机器人开了「签名校验」时必须带签名。算法是
-          # HMAC-SHA256(key = "<timestamp>\n<secret>", msg = 空) 再 base64 ——
-          # 注意 timestamp 和 secret 拼起来整体是 key，message 是空字节串。
-          if [[ -n "${FEISHU_BOT_SECRET:-}" ]]; then
-            TS="$(date +%s)"
-            STRING_TO_SIGN="${TS}"$'\n'"${FEISHU_BOT_SECRET}"
-            SIGN="$(printf '' | openssl dgst -sha256 -mac HMAC \
-              -macopt "key:${STRING_TO_SIGN}" -binary | openssl base64 -A)"
-            PAYLOAD="$(jq -nc --argjson b "$PAYLOAD" --arg ts "$TS" --arg s "$SIGN" \
-              '$b + {timestamp:$ts, sign:$s}')"
-          fi
-
-          # 飞书业务失败也返回 HTTP 200，必须解析 body 里的 code。
-          RESP="$(curl -sS --max-time 30 -X POST "$FEISHU_WEBHOOK_URL" \
-            -H 'Content-Type: application/json' -d "$PAYLOAD")"
-          CODE="$(printf '%s' "$RESP" | jq -r '.code // "null"')"
-          if [[ "$CODE" != "0" ]]; then
-            echo "::error::飞书发送失败（code=${CODE}）：${RESP}"
-            case "$CODE" in
-              19021) echo "提示：签名不匹配，核对 FEISHU_BOT_SECRET" ;;
-              19022) echo "提示：机器人开了 IP 白名单，GitHub runner 的出口 IP 是动态的，请改用签名校验" ;;
-              19024) echo "提示：机器人开了自定义关键词，消息里必须包含它" ;;
-            esac
-            exit 1
-          fi
-          echo "飞书通知已发送"
+          token="$(printf '%s' "$APK_UPLOAD_TOKEN" | tr -d '\r\n')"
+          [[ "$token" =~ ^[a-f0-9]{64}$ ]]
+          f="$(mktemp)"
+          trap 'rm -f -- "$f"' EXIT
+          dd if=/dev/urandom of="$f" bs=1M count=1 status=none
+          name="probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.part"
+          url="https://download.zegai.cn/__ci_upload/$name"
+          unauth="$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' -X PUT --data '' "$url")"
+          echo "Unauthorized PUT: $unauth"
+          [[ "$unauth" == 401 || "$unauth" == 403 ]]
+          result="$(curl -sS --connect-timeout 15 --max-time 120 -o /dev/null -w '%{http_code} %{time_total} %{size_upload}' --user "ergen-upload:$token" --upload-file "$f" "$url")"
+          read -r code seconds bytes <<< "$result"
+          echo "Authenticated PUT: HTTP $code; complete transfer: $seconds seconds; $bytes bytes"
+          [[ "$code" == 201 || "$code" == 204 ]]
+          [[ "$bytes" == 1048576 ]]
+          getcode="$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' --user "ergen-upload:$token" "$url")"
+          echo "Authenticated GET: $getcode"
+          [[ "$getcode" == 403 || "$getcode" == 405 || "$getcode" == 404 ]]
+          printf 'Probe filename: %s; SHA256: ' "$name"
+          sha256sum "$f" | cut -d ' ' -f1
+          awk -v b="$bytes" -v s="$seconds" 'BEGIN { if (s>0) printf "End-to-end throughput: %.1f KiB/s\n", b/s/1024 }'
