@@ -43,8 +43,8 @@ class RecipeEditLogic extends GetxController {
   /// 本店一个可售的菜都没有时，选菜弹窗没法给东西，先说清楚下一步。
   void showNeedDishesToast() {
     showErrorToast(
-      '还没上架的菜',
-      subtitle: '先到「菜品上架」建一道菜，再回来配食谱',
+      '还没有上架的菜品',
+      subtitle: '先到「菜品」新建并上架一道菜，再回来配食谱',
     );
   }
 

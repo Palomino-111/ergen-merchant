@@ -7,7 +7,7 @@ import 'package:zheergen_merchant_end/common/widget/ergen/toast/toast_utils.dart
 import '../../../main.dart';
 import 'state.dart';
 
-/// 「上架菜品」的闭环：搜配料 → 填比例 → 选烹饪方式 → 写库。
+/// 新建菜品（保存后先放在「未上架」）：配料填比例 → 选烹饪方式 → 写库。
 ///
 /// 比例由商家直接填（合计必须 100%），写库时落成 `dish_ingredient.mass_ratio`。
 /// 写库顺序严格按平台文档 §3：
@@ -155,11 +155,11 @@ class DishPublishLogic extends GetxController {
       case 'dish_sku_specification':
         return '份量关联失败';
       default:
-        return '上架失败';
+        return '保存菜品失败';
     }
   }
 
-  /// 保存并上架：先写 `dish` 拿 id，再写 `dish_ingredient`。
+  /// 保存菜品（默认未上架）：先写 `dish` 拿 id，再写 `dish_ingredient`。
   ///
   /// 不写任何营养列——`dish.calories_per_g` 等由平台侧计算回填，商家端只负责
   /// 把「配料 + 比例 + 出成率」写对。
@@ -189,7 +189,8 @@ class DishPublishLogic extends GetxController {
         'name': state.name.trim(),
         'base_price': basePrice,
         'cook_yield': state.cookMethod.cookYield,
-        'is_available': true,
+        // 新菜先落「未上架」，之后在菜品列表里手动上架，顾客才能看到。
+        'is_available': false,
       };
       print('submit dish, payload, $dishPayload');
 
@@ -240,7 +241,8 @@ class DishPublishLogic extends GetxController {
             'sku_code': 'SKU-$gramText',
             'price': basePrice,
             'sales_volume': 0,
-            'is_available': true,
+            // 售卖档和菜品主表一起进「未上架」，列表里审核后再手动上架。
+            'is_available': false,
             'sort_order': 0,
           })
           .select('id')
@@ -258,9 +260,8 @@ class DishPublishLogic extends GetxController {
       state.submitting = false;
       update();
       showSuccessToast(
-        '已上架',
-        subtitle: '${state.name.trim()} · '
-            '${state.ingredients.length} 样配料 · ${state.cookMethod.label}',
+        '菜品已保存到「未上架」',
+        subtitle: '去菜品列表手动上架后，顾客才能看到',
       );
       Get.back();
     } on PostgrestException catch (e) {
@@ -281,7 +282,7 @@ class DishPublishLogic extends GetxController {
       state.submitting = false;
       update();
       showErrorToast(
-        '上架失败',
+        '保存菜品失败',
         subtitle: 'stage=$stage · ${e.runtimeType}',
       );
     }

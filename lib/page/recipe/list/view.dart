@@ -68,14 +68,29 @@ class RecipeListPage extends StatelessWidget {
           return const Center(child: ErgenLoadingIndicator());
         }
         if (logic.state.recipes.isEmpty) {
-          return ErgenEmptyState(
-            iconName: 'menu_book',
-            title: logic.state.error.value.isEmpty ? '还没有食谱' : '暂时看不到食谱',
-            description: logic.state.error.value.isEmpty
-                ? '食谱 = 早中晚吃什么 + 吃几天。先把菜上架，再回来搭配。'
-                : logic.state.error.value,
-            actionLabel: '新建食谱',
-            onAction: () => Get.to(RecipeEditPage())?.then((_) => logic.load()),
+          // 空态 / 加载失败也要能下拉刷新（原来的空态不在滚动区内，
+          // 出错后提示「下拉重试」却根本下拉不了）。
+          return RefreshIndicator(
+            onRefresh: logic.load,
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: SizedBox(
+                    height: constraints.maxHeight,
+                    child: ErgenEmptyState(
+                      iconName: 'menu_book',
+                      title: logic.state.error.value.isEmpty
+                          ? '还没有食谱，点击下方新建'
+                          : '暂时看不到食谱',
+                      description: logic.state.error.value.isEmpty
+                          ? null
+                          : logic.state.error.value,
+                    ),
+                  ),
+                );
+              },
+            ),
           );
         }
 
@@ -349,8 +364,6 @@ class RecipeListPage extends StatelessWidget {
             iconName: 'inventory_2',
             title: '没有未上架的食谱',
             description: '新创建的食谱会先放在这里，上架后才会展示给顾客。',
-            actionLabel: '新建食谱',
-            onAction: () => Get.to(RecipeEditPage())?.then((_) => logic.load()),
           );
 
     // 空态也放进可滚动区域，保留下拉刷新。

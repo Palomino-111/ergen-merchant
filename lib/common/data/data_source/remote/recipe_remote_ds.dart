@@ -109,14 +109,15 @@ class RecipeRemoteDs {
     }).toList();
   }
 
-  /// 本店可售的菜（只读 `dish_sku`，按 `dish.merchant_id` 过滤）。
+  /// 本店可售的菜（`dish_sku` 和所属 `dish` 都必须是已上架）。
   ///
   /// 不用服务端过滤是因为 `dish_sku` 上没有 `merchant_id`，
   /// 只能靠嵌套的 `dish` 反查；数据量只有本店几十条，客户端筛更省事。
   Future<List<DishSkuOption>> myDishSkus(String merchantId) async {
     final List<dynamic> rows = await supabase
         .from('dish_sku')
-        .select('id, name, price, is_available, dish(name, merchant_id)')
+        .select('id, name, price, is_available, '
+            'dish(name, merchant_id, is_available)')
         .eq('is_available', true)
         .order('name');
 
@@ -125,7 +126,8 @@ class RecipeRemoteDs {
         .where((Map<String, dynamic> json) {
           final dynamic dishJson = json['dish'];
           return dishJson is Map<String, dynamic> &&
-              dishJson['merchant_id'] == merchantId;
+              dishJson['merchant_id'] == merchantId &&
+              dishJson['is_available'] == true;
         })
         .map(DishSkuOption.fromJson)
         .toList();

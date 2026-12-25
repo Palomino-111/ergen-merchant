@@ -21,7 +21,7 @@ import 'package:zheergen_merchant_end/common/widget/ergen/toast/toast_utils.dart
 import 'logic.dart';
 import 'state.dart';
 
-/// 上架菜品。
+/// 新建菜品（保存后默认放在「未上架」）。
 ///
 /// 商家只干三件事：**填菜名 → 搜配料填比例 → 选烹饪方式**。
 /// 比例合计必须正好 100%；保存时写 `dish` + `dish_ingredient` 两张表，
@@ -44,7 +44,7 @@ class DishPublishPage extends StatelessWidget {
           backgroundColor: ErgenColors.canvas,
           extendBody: false,
           extendBodyBehindAppBar: false,
-          appBar: const AppBarScaffold(titleString: '上架菜品'),
+          appBar: const AppBarScaffold(titleString: '新建菜品'),
           body: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(
               ErgenSpacing.page,
@@ -136,7 +136,7 @@ class DishPublishPage extends StatelessWidget {
                 Expanded(
                   flex: 2,
                   child: ErgenButton(
-                    label: '保存并上架',
+                    label: '保存菜品',
                     isLoading: state.submitting,
                     onPressed: () => logic.submit(),
                   ),

@@ -11,7 +11,7 @@ import 'package:zheergen_merchant_end/page/merchant/view.dart';
 import '../../../common/getx/controller/account_controller.dart';
 import '../../about_zheergen/view.dart';
 import '../../account_information/view.dart';
-import '../../dish_publish/view.dart';
+import '../../dish/list/view.dart';
 import '../../login_with_sms_verification_code/view.dart';
 import '../../recipe/list/view.dart';
 import '../../web_view/view.dart';
@@ -85,8 +85,8 @@ class MyPage extends StatelessWidget {
           ),
           ErgenListRow(
             icon: 'restaurant_menu',
-            label: '菜品上架',
-            onTap: () => Get.to(DishPublishPage()),
+            label: '菜品',
+            onTap: () => Get.to(DishListPage()),
           ),
           ErgenListRow(
             icon: 'menu_book',

@@ -19,6 +19,30 @@ class MerchantController extends GetxController {
   RxList<WithdrawalAccount> withdrawalAccountList = RxList();
   Rxn<Funds> funds = Rxn();
 
+  /// 正在进行中的店铺信息请求。
+  ///
+  /// 鉴权回调、订单首屏刷新可能同时发现「还没有店铺信息」，
+  /// 同一账号共用一次请求，避免重复拉取，也避免其中一个还没回来
+  /// 另一个就当作失败。
+  Future<void>? _fetchMerchantFuture;
+  String? _fetchMerchantUserId;
+
+  String? get _currentUserId => supabase.auth.currentUser?.id;
+
+  bool get isSignedIn => _currentUserId != null;
+
+  /// 返回当前店铺；已登录但店铺信息还没加载完时会先等它加载好。
+  ///
+  /// 返回 null 只表示「现在没有可用的店铺」：可能是未登录，也可能是
+  /// 已登录但账号还没有店铺记录（例如新账号）。调用方可用 [isSignedIn]
+  /// 区分这两种情况，不要一律当作未登录。
+  Future<Merchant?> ensureMerchant() async {
+    if (merchant.value != null) return merchant.value;
+    if (_currentUserId == null) return null;
+    await fetchMerchant();
+    return merchant.value;
+  }
+
   /**
    * 账号授权状态改变，商家信息也要跟着变化
    */
@@ -62,23 +86,47 @@ class MerchantController extends GetxController {
   /**
    * 获取店铺信息
    */
-  Future<void> fetchMerchant() async {
-    try {
-      final userId = AccountController.to.user.value?.id;
-      if (userId == null) throw ShowableException('用户未登录');
+  Future<void> fetchMerchant() {
+    final userId = _currentUserId;
+    if (userId == null) {
+      return Future.error(ShowableException('用户未登录'));
+    }
+    final inFlight = _fetchMerchantFuture;
+    if (inFlight != null && _fetchMerchantUserId == userId) {
+      return inFlight;
+    }
+    late final Future<void> future;
+    future = _loadMerchant(userId).whenComplete(() {
+      if (identical(_fetchMerchantFuture, future)) {
+        _fetchMerchantFuture = null;
+        _fetchMerchantUserId = null;
+      }
+    });
+    _fetchMerchantFuture = future;
+    _fetchMerchantUserId = userId;
+    return future;
+  }
 
+  Future<void> _loadMerchant(String userId) async {
+    try {
       final response = await withNetworkTimeout(
-        supabase
-            .from('merchant')
-            .select()
-            .eq('user_id', AccountController.to.user.value!.id)
-            .single(),
+        supabase.from('merchant').select().eq('user_id', userId).maybeSingle(),
       );
-      final merchant = Merchant.fromJson(response);
-      this.merchant.value = merchant;
+      // 请求期间退出或切换了账号，不能把上一个账号的结果写回来。
+      if (_currentUserId != userId) return;
+      if (response == null) {
+        // 已登录但还没有店铺记录：新账号没有店铺/订单是正常状态，
+        // 不应抛错让订单列表误报成「未登录」。清掉旧缓存，之后刷新
+        // 仍可重新拉到新开通的店铺。
+        merchant.value = null;
+        Hive.box(HiveNames.settings).put('merchant', null);
+        return;
+      }
+      final merchantData = Merchant.fromJson(response);
+      merchant.value = merchantData;
       // 更好的方式是写Hive Adapter（可以用Hive提供的工具自动生成），这里为了方便，先直接存JSON
       // 缓存merchant
-      Hive.box(HiveNames.settings).put('merchant', merchant.toJson());
+      Hive.box(HiveNames.settings).put('merchant', merchantData.toJson());
     } on TimeoutException catch (e) {
       print("fetchMerchant, timeout, $e");
       throw ShowableException(networkErrorMessage(e));

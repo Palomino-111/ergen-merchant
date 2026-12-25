@@ -52,10 +52,15 @@ class MealDeliveryOrderListController extends GetxController {
     bool isRefresh = false,
   }) async {
     try {
-      // 正常取登录用户对应的店铺；未登录时可用 DEBUG_MERCHANT_ID 兜底（仅调试）
-      final merchantId =
-          MerchantController.to.merchant.value?.id ?? Env.debugMerchantId;
-      if (merchantId == null) throw ShowableException('商家未登录！');
+      final String? merchantId = await _resolveMerchantId();
+      if (merchantId == null) {
+        // 已登录但账号还没有店铺记录（新账号）：订单就是空的，不是未登录。
+        orders.clear();
+        count.value = 0;
+        currentPage = 0;
+        hasMore = false;
+        return;
+      }
 
       final int newPage = isRefresh ? 0 : currentPage + 1;
 
@@ -105,13 +110,31 @@ class MealDeliveryOrderListController extends GetxController {
     }
   }
 
+  /// 取当前订单应查询的店铺 id。
+  ///
+  /// 登录后首屏刷新可能早于鉴权回调里的 fetchMerchant 完成，这时店铺信息
+  /// 为空只是「还没加载完」，不是「未登录」。先等它加载。已登录但确实
+  /// 没有店铺记录的新账号返回 null，由调用方按空数据/0 条处理。
+  Future<String?> _resolveMerchantId() async {
+    final loadedId = MerchantController.to.merchant.value?.id;
+    if (loadedId != null) return loadedId;
+
+    final merchant = await MerchantController.to.ensureMerchant();
+    final merchantId = merchant?.id ?? Env.debugMerchantId;
+    if (merchantId != null) return merchantId;
+
+    if (MerchantController.to.isSignedIn) return null;
+    throw ShowableException('请先登录');
+  }
+
   /// 主动拉一次本组总数（角标）
   Future<int> getCountFromRemote() async {
     try {
-      // 正常取登录用户对应的店铺；未登录时可用 DEBUG_MERCHANT_ID 兜底（仅调试）
-      final merchantId =
-          MerchantController.to.merchant.value?.id ?? Env.debugMerchantId;
-      if (merchantId == null) throw ShowableException('商家未登录！');
+      final String? merchantId = await _resolveMerchantId();
+      if (merchantId == null) {
+        count.value = 0;
+        return 0;
+      }
 
       final int total = await _repository.countByMerchant(
         merchantId: merchantId,

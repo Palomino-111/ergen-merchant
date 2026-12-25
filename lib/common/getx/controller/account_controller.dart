@@ -34,7 +34,12 @@ class AccountController extends GetxController {
           authState.session?.user.userMetadata;
       userMetadata.value =
           userMetadataMap != null ? UserMetadata.parse(userMetadataMap) : null;
-      await MerchantController.to.onAuthStateChange(authState);
+      try {
+        await MerchantController.to.onAuthStateChange(authState);
+      } catch (e, st) {
+        // 店铺拉取失败不能变成未处理的异步异常；页面刷新时会再补拉并提示。
+        print('auth, sync merchant failed, $e\n$st');
+      }
     });
   }
 
