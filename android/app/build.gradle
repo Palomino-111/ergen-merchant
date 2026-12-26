@@ -55,6 +55,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.zheergenMerchantEndRelease
+            applicationIdSuffix = ".test"
         }
         release {
             signingConfig signingConfigs.zheergenMerchantEndRelease
