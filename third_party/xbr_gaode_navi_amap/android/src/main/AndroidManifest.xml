@@ -1,0 +1,56 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+  package="com.yilin.xbr.xbr_gaode_navi_amap">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application android:allowNativeHeapPointerTagging="false"
+        tools:targetApi="r">
+
+        <activity
+            android:exported="true"
+            android:name="com.amap.api.navi.AmapRouteActivity"
+            android:launchMode="singleInstance"
+            android:configChanges="orientation|keyboardHidden|screenSize|navigation" />
+
+        <activity
+            android:name=".navi.CustomNaviActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:theme="@style/TranslucentTheme" />
+
+        <!-- 配置定位Service -->
+        <service android:name="com.amap.api.location.APSService"/>
+
+        <service
+            android:name=".location.keep_alive_service.LocationService"
+            android:exported="false"
+            android:permission="TODO"
+            android:process=":remote1">
+            <intent-filter>
+                <action android:name="com.yilin.xbr.xbr_gaode_navi_amap.location.keep_alive_service.LocationService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".location.keep_alive_service.LocationHelperService"
+            android:exported="false"
+            android:permission="TODO"
+            android:process=":remote2">
+            <intent-filter>
+                <action android:name="com.yilin.xbr.xbr_gaode_navi_amap.location.keep_alive_service.LocationHelperService" />
+            </intent-filter>
+        </service>
+
+    </application>
+</manifest>

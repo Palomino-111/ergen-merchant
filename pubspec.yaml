@@ -87,6 +87,10 @@ dependencies:
   # 直接复用可以避免踩同样的坑。升级 Flutter 或 TPNS 时，同步更新这份本地副本，不要换回 pub 版本。
   tpns_flutter_plugin:
     path: third_party/tpns_flutter_plugin
+  # 高德地图/搜索/定位（本地插件，从消费端 third_party 拷贝而来）。
+  # 商家端本期只接 Android；iOS 暂不配置。
+  xbr_gaode_navi_amap:
+    path: third_party/xbr_gaode_navi_amap
 
 dev_dependencies:
   flutter_test:

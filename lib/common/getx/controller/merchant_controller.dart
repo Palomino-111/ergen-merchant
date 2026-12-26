@@ -183,11 +183,75 @@ class MerchantController extends GetxController {
       print(
         "updateMerchantProfile, fail, code=${e.code}, message=${e.message}, details=${e.details}",
       );
-      throw ShowableException(_merchantProfileErrorMessage(e));
+      throw ShowableException(_merchantSaveErrorMessage(e));
     } on ShowableException {
       rethrow;
     } catch (e, st) {
       print("updateMerchantProfile, fail, $e, $st");
+      throw ShowableException('保存失败，请稍后重试');
+    }
+  }
+
+  /// 修改店铺地址（含省市区、详细地址和地图选点经纬度）。
+  ///
+  /// 与 [updateMerchantProfile] 一样只调数据库函数，不直接 update merchant 表。
+  /// 函数内只写地址相关列、position_source、updated_at，且只改 auth.uid()
+  /// 对应的那一行；成功后用返回的整行刷新内存与 Hive 缓存。
+  Future<void> updateMerchantAddress({
+    required String province,
+    required String city,
+    required String district,
+    required String detailedAddress,
+    required double longitude,
+    required double latitude,
+  }) async {
+    if (merchant.value == null) {
+      throw ShowableException('店铺信息还未加载，请稍后重试');
+    }
+    final userId = _currentUserId;
+    if (userId == null) throw ShowableException('用户未登录');
+
+    try {
+      final response = await withNetworkTimeout(
+        supabase.rpc(
+          'update_merchant_address',
+          params: {
+            'p_province': province,
+            'p_city': city,
+            'p_district': district,
+            'p_detailed_address': detailedAddress,
+            'p_longitude': longitude,
+            'p_latitude': latitude,
+          },
+        ),
+      );
+      // 请求期间退出或切换了账号，不能把上一个账号的结果写回来。
+      if (_currentUserId != userId) {
+        throw ShowableException('登录状态已变化，请重新操作');
+      }
+
+      final data = _extractMerchantRow(response);
+      if (data == null) {
+        // 理论上函数要么返回整行、要么抛错；没拿到行就回退重新拉取，
+        // 保证页面最终展示的是服务端的真实数据。
+        await fetchMerchant();
+        return;
+      }
+      final updated = Merchant.fromJson(data);
+      merchant.value = updated;
+      Hive.box(HiveNames.settings).put('merchant', updated.toJson());
+    } on TimeoutException catch (e) {
+      print("updateMerchantAddress, timeout, $e");
+      throw ShowableException(networkErrorMessage(e));
+    } on PostgrestException catch (e) {
+      print(
+        "updateMerchantAddress, fail, code=${e.code}, message=${e.message}, details=${e.details}",
+      );
+      throw ShowableException(_merchantSaveErrorMessage(e));
+    } on ShowableException {
+      rethrow;
+    } catch (e, st) {
+      print("updateMerchantAddress, fail, $e, $st");
       throw ShowableException('保存失败，请稍后重试');
     }
   }
@@ -204,14 +268,14 @@ class MerchantController extends GetxController {
   }
 
   /// 数据库函数里主动抛出的中文校验提示直接展示；其余错误不透出英文原文。
-  String _merchantProfileErrorMessage(PostgrestException error) {
+  String _merchantSaveErrorMessage(PostgrestException error) {
     final code = error.code;
     if (code == '22023' || code == 'P0002' || code == '28000') {
       final message = error.message.trim();
       if (message.isNotEmpty) return message;
     }
     if (code == 'PGRST202' || code == '42883') {
-      // 线上还没执行 documents/supabase/merchant_profile_update.sql。
+      // 线上还没执行对应的 documents/supabase/merchant_*_update.sql。
       return '保存失败：服务暂未就绪，请稍后重试';
     }
     if (code == '42501') {

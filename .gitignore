@@ -45,3 +45,6 @@ app.*.map.json
 
 # FVM Version Cache
 .fvm/
+
+# 本地编译期配置：可能含高德 Key 等敏感信息，不提交；模板见 dart_defines.local.example.json
+/dart_defines.local.json

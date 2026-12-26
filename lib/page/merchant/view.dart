@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:zheergen_merchant_end/common/getx/controller/merchant_controller.dart';
 import 'package:zheergen_merchant_end/common/theme/app_colors.dart';
+import 'package:zheergen_merchant_end/common/theme/app_size.dart';
 import 'package:zheergen_merchant_end/common/theme/app_spacing.dart';
 import 'package:zheergen_merchant_end/common/theme/app_typography.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/container_card.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_list_row.dart';
+import 'package:zheergen_merchant_end/common/widget/ergen/material_symbol.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
+import 'package:zheergen_merchant_end/page/merchant/edit_address/view.dart';
 import 'package:zheergen_merchant_end/page/merchant/edit_profile/view.dart';
 import 'package:zheergen_merchant_end/page/merchant/transaction/view.dart';
 import 'package:zheergen_merchant_end/page/merchant/withdrawal_account/view.dart';
@@ -17,7 +20,7 @@ import 'logic.dart';
 ///
 /// ERGEN 化之后从「一列 32px 大的 CupertinoButton」变成三段详情：
 /// 店铺信息 / 资金管理（可点的两个入口）/ 资金信息（三个数字）。
-/// 店铺名称、联系电话可点进编辑页；店铺 ID 和地址仍只读，不带箭头。
+/// 店铺名称、联系电话、店铺地址可点进编辑页；店铺 ID 仍只读，不带箭头。
 class MerchantPage extends StatelessWidget {
   MerchantPage({Key? key}) : super(key: key);
 
@@ -108,6 +111,7 @@ class MerchantPage extends StatelessWidget {
   }
 
   /// 地址是唯一需要换行的字段，用「标签 + 多行值」块，而不是硬塞进 52 的行里。
+  /// 多行块本身不可点击，这里自己包一层 Material/InkWell 提供点击与水波纹。
   Widget _buildAddress() {
     final province = merchant.value?.province ?? '';
     final city = merchant.value?.city ?? '';
@@ -121,11 +125,24 @@ class MerchantPage extends StatelessWidget {
         ? ''
         : '经纬度 $longitude，$latitude';
 
-    return ErgenInfoBlock(
-      label: '店铺地址',
-      value: address.isEmpty
-          ? (coordinate.isEmpty ? '未填写' : coordinate)
-          : (coordinate.isEmpty ? address : '$address\n$coordinate'),
+    return Material(
+      color: ErgenColors.surfacePrimary,
+      child: InkWell(
+        onTap: () => Get.to(const EditMerchantAddressPage()),
+        splashColor: ErgenColors.surfaceMuted,
+        highlightColor: ErgenColors.surfaceMuted,
+        child: ErgenInfoBlock(
+          label: '店铺地址',
+          value: address.isEmpty
+              ? (coordinate.isEmpty ? '未填写' : coordinate)
+              : (coordinate.isEmpty ? address : '$address\n$coordinate'),
+          trailing: const MaterialSymbol(
+            'chevron_right',
+            size: ErgenSize.iconXs,
+            color: ErgenColors.inkFaint,
+          ),
+        ),
+      ),
     );
   }
 

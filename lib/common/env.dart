@@ -85,6 +85,11 @@ class Env {
   /// 属于**个人调试参数**，不要写进任何环境配置。
   static const String httpProxy = String.fromEnvironment('HTTP_PROXY');
 
+  /// 高德 Android Key：只放在本地不提交的 `dart_defines.local.json` 里，
+  /// 通过 `--dart-define-from-file=dart_defines.local.json` 注入；不在代码里写死。
+  static const String amapAndroidKey =
+      String.fromEnvironment('AMAP_ANDROID_KEY');
+
   /// 调试用兜底店铺 id：未登录时也能把「生产计划」等页面跑起来
   static const String _debugMerchantId =
       String.fromEnvironment('DEBUG_MERCHANT_ID');
