@@ -71,7 +71,10 @@ class ErgenListRow extends StatelessWidget {
             else ...[
               if (value != null) ...[
                 const SizedBox(width: ErgenSpacing.sm),
-                Flexible(
+                // 必须用 Expanded：Flexible 是松约束，短值只会占自身宽度，
+                // 剩下的空间被留在行尾，文字看起来就没有贴右。撑满分到的
+                // 空间后，textAlign.end 才能让长短不同的值对齐同一条右边界。
+                Expanded(
                   child: Text(
                     value!,
                     maxLines: 1,

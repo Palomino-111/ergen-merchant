@@ -136,6 +136,90 @@ class MerchantController extends GetxController {
     }
   }
 
+  /// 修改店铺名称和联系电话。
+  ///
+  /// 只通过 [update_merchant_profile] 数据库函数更新，不直接 update merchant 表：
+  /// 该表的 RLS 是按行的，直连 update 挡不住顺手改地址、经纬度等其它列。
+  /// 函数内只写 name / phone / updated_at，并且只改 auth.uid() 对应的那一行。
+  ///
+  /// 成功后用函数返回的整行更新内存与 Hive 缓存；抛 [ShowableException] 时
+  /// message 可直接展示给用户。
+  Future<void> updateMerchantProfile({
+    required String name,
+    required String phone,
+  }) async {
+    if (merchant.value == null) {
+      throw ShowableException('店铺信息还未加载，请稍后重试');
+    }
+    final userId = _currentUserId;
+    if (userId == null) throw ShowableException('用户未登录');
+
+    try {
+      final response = await withNetworkTimeout(
+        supabase.rpc(
+          'update_merchant_profile',
+          params: {'p_name': name, 'p_phone': phone},
+        ),
+      );
+      // 请求期间退出或切换了账号，不能把上一个账号的结果写回来。
+      if (_currentUserId != userId) {
+        throw ShowableException('登录状态已变化，请重新操作');
+      }
+
+      final data = _extractMerchantRow(response);
+      if (data == null) {
+        // 理论上函数要么返回整行、要么抛错；没拿到行就回退重新拉取，
+        // 保证页面最终展示的是服务端的真实数据。
+        await fetchMerchant();
+        return;
+      }
+      final updated = Merchant.fromJson(data);
+      merchant.value = updated;
+      Hive.box(HiveNames.settings).put('merchant', updated.toJson());
+    } on TimeoutException catch (e) {
+      print("updateMerchantProfile, timeout, $e");
+      throw ShowableException(networkErrorMessage(e));
+    } on PostgrestException catch (e) {
+      print(
+        "updateMerchantProfile, fail, code=${e.code}, message=${e.message}, details=${e.details}",
+      );
+      throw ShowableException(_merchantProfileErrorMessage(e));
+    } on ShowableException {
+      rethrow;
+    } catch (e, st) {
+      print("updateMerchantProfile, fail, $e, $st");
+      throw ShowableException('保存失败，请稍后重试');
+    }
+  }
+
+  /// RPC 返回的整行可能是对象，也可能是只含一行的数组，两种都兼容。
+  Map<String, dynamic>? _extractMerchantRow(Object? response) {
+    if (response is Map) {
+      return Map<String, dynamic>.from(response);
+    }
+    if (response is List && response.isNotEmpty && response.first is Map) {
+      return Map<String, dynamic>.from(response.first as Map);
+    }
+    return null;
+  }
+
+  /// 数据库函数里主动抛出的中文校验提示直接展示；其余错误不透出英文原文。
+  String _merchantProfileErrorMessage(PostgrestException error) {
+    final code = error.code;
+    if (code == '22023' || code == 'P0002' || code == '28000') {
+      final message = error.message.trim();
+      if (message.isNotEmpty) return message;
+    }
+    if (code == 'PGRST202' || code == '42883') {
+      // 线上还没执行 documents/supabase/merchant_profile_update.sql。
+      return '保存失败：服务暂未就绪，请稍后重试';
+    }
+    if (code == '42501') {
+      return '保存失败：当前账号没有修改店铺的权限';
+    }
+    return '保存失败，请稍后重试';
+  }
+
   /**
    * 获取提现账号列表
    */

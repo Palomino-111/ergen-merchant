@@ -8,6 +8,7 @@ import 'package:zheergen_merchant_end/common/widget/ergen/container_card.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_app_bar_scaffold.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/ergen_list_row.dart';
 import 'package:zheergen_merchant_end/common/widget/ergen/page_scaffold_v2.dart';
+import 'package:zheergen_merchant_end/page/merchant/edit_profile/view.dart';
 import 'package:zheergen_merchant_end/page/merchant/transaction/view.dart';
 import 'package:zheergen_merchant_end/page/merchant/withdrawal_account/view.dart';
 import 'logic.dart';
@@ -15,8 +16,8 @@ import 'logic.dart';
 /// 店铺：商家查看自己是谁、钱在哪。
 ///
 /// ERGEN 化之后从「一列 32px 大的 CupertinoButton」变成三段详情：
-/// 店铺信息（只读字段）/ 资金管理（可点的两个入口）/ 资金信息（三个数字）。
-/// 只读字段不带箭头 —— 现在还不能改，画箭头是骗点击。
+/// 店铺信息 / 资金管理（可点的两个入口）/ 资金信息（三个数字）。
+/// 店铺名称、联系电话可点进编辑页；店铺 ID 和地址仍只读，不带箭头。
 class MerchantPage extends StatelessWidget {
   MerchantPage({Key? key}) : super(key: key);
 
@@ -42,34 +43,38 @@ class MerchantPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const ErgenSectionTitle('店铺信息'),
-                ErgenListCard(
-                  margin: const EdgeInsets.fromLTRB(
-                    ErgenSpacing.page,
-                    ErgenSpacing.sm,
-                    ErgenSpacing.page,
-                    0,
+                // 保存后会更新 MerchantController.merchant，这里用 Obx 让卡片
+                // 跟着刷新（外层 GetBuilder 只在 MerchantLogic 更新时重建）。
+                Obx(
+                  () => ErgenListCard(
+                    margin: const EdgeInsets.fromLTRB(
+                      ErgenSpacing.page,
+                      ErgenSpacing.sm,
+                      ErgenSpacing.page,
+                      0,
+                    ),
+                    rows: [
+                      ErgenListRow(
+                        icon: 'storefront',
+                        label: '店铺名称',
+                        value: _orDash(merchant.value?.name),
+                        onTap: () => Get.to(const EditMerchantProfilePage()),
+                      ),
+                      ErgenListRow(
+                        icon: 'tag',
+                        label: '店铺 ID',
+                        value: _orDash(merchant.value?.id),
+                        showChevron: false,
+                      ),
+                      ErgenListRow(
+                        icon: 'call',
+                        label: '联系电话',
+                        value: _orDash(merchant.value?.phone),
+                        onTap: () => Get.to(const EditMerchantProfilePage()),
+                      ),
+                      _buildAddress(),
+                    ],
                   ),
-                  rows: [
-                    ErgenListRow(
-                      icon: 'storefront',
-                      label: '店铺名称',
-                      value: _orDash(merchant.value?.name),
-                      showChevron: false,
-                    ),
-                    ErgenListRow(
-                      icon: 'tag',
-                      label: '店铺 ID',
-                      value: _orDash(merchant.value?.id),
-                      showChevron: false,
-                    ),
-                    ErgenListRow(
-                      icon: 'call',
-                      label: '联系电话',
-                      value: _orDash(merchant.value?.phone),
-                      showChevron: false,
-                    ),
-                    _buildAddress(),
-                  ],
                 ),
                 const ErgenSectionTitle('资金管理'),
                 ErgenListCard(
